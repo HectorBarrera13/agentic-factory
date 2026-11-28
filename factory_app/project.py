@@ -11,7 +11,6 @@ sin pre-aprobaciones, sin merge automatico) son las mismas para todo proyecto.
 
 from __future__ import annotations
 
-import os
 import re
 import sys
 import tomllib
@@ -119,6 +118,29 @@ class Docs(BaseModel):
         return [p for p in (self.requirements, self.spec, self.architecture, self.repo_map) if p]
 
 
+def split_cmd(v):
+    """Comando como lista; un string se parte como en una shell POSIX (sin ejecutar shell)."""
+    if isinstance(v, str):
+        import shlex
+
+        v = shlex.split(v, posix=True)
+    return v
+
+
+def resolve_argv(cmd: list[str]) -> list[str]:
+    """`{python}` = interprete de la fabrica; en Windows `npm`, `npx`... son .cmd y sin
+    shell hay que resolver la ruta real."""
+    import shutil
+
+    argv = [sys.executable if part == "{python}" else part for part in cmd]
+    resolved = shutil.which(argv[0]) if argv[0] != sys.executable else None
+    return [resolved or argv[0], *argv[1:]]
+
+
+def cmd_label(cmd: list[str]) -> str:
+    return " ".join("python" if part == "{python}" else part for part in cmd)
+
+
 class VerifyCommand(BaseModel):
     name: str
     # `{python}` = interprete que corre la fabrica (proyectos que comparten su venv)
@@ -128,29 +150,50 @@ class VerifyCommand(BaseModel):
     @field_validator("cmd", mode="before")
     @classmethod
     def _split(cls, v):
-        if isinstance(v, str):
-            import shlex
-
-            v = shlex.split(v, posix=True)
+        v = split_cmd(v)
         if not v:
             raise ValueError("cmd vacio")
         return v
 
     def argv(self) -> list[str]:
-        import shutil
-
-        argv = [sys.executable if part == "{python}" else part for part in self.cmd]
-        # Windows: `npm`, `npx`... son .cmd; sin shell hay que resolver la ruta real
-        resolved = shutil.which(argv[0]) if argv[0] != sys.executable else None
-        return [resolved or argv[0], *argv[1:]]
+        return resolve_argv(self.cmd)
 
     def label(self) -> str:
-        return " ".join("python" if part == "{python}" else part for part in self.cmd)
+        return cmd_label(self.cmd)
 
 
 class Verify(BaseModel):
     commands: list[VerifyCommand] = Field(default_factory=list)
     timeout: int = Field(default=120, ge=5, le=3600)
+
+
+class AppRun(BaseModel):
+    """Como se ejecuta la app del proyecto para verla (vista Ejecutar de Factory Studio).
+    Nunca lo usa un agente: solo arranca con un clic humano."""
+
+    command: list[str] = Field(default_factory=list)  # vacio = sin configurar
+    cwd: str = ""  # subcarpeta relativa (p. ej. "ui"); vacio = raiz
+    url: str | None = None  # URL a abrir si la salida no la anuncia
+
+    @field_validator("command", mode="before")
+    @classmethod
+    def _split(cls, v):
+        return split_cmd(v) or []
+
+    @field_validator("cwd")
+    @classmethod
+    def _relative_cwd(cls, v: str) -> str:
+        return _rel(v) if v and v.strip() not in ("", ".") else ""
+
+    @field_validator("url")
+    @classmethod
+    def _http(cls, v: str | None) -> str | None:
+        if not v or not v.strip():
+            return None
+        v = v.strip()
+        if not v.startswith(("http://", "https://")):
+            raise ValueError("run.url debe empezar con http:// o https://")
+        return v
 
 
 class Git(BaseModel):
@@ -215,13 +258,7 @@ class Agents(BaseModel):
 
     def model_for(self, role: str) -> str:
         override = (self.roles.get(role) or AgentSettings()).model
-        if override:
-            return override
-        # FACTORY_MODEL (env) cambia el pool de cuota de Gemini sin tocar el proyecto (§20);
-        # no aplica a otros proveedores (un nombre de Gemini no sirve ahi).
-        if self.provider_for(role) == "gemini" and os.getenv("FACTORY_MODEL"):
-            return os.environ["FACTORY_MODEL"]
-        return self.model
+        return override or self.model
 
     def provider_model_for(self, role: str) -> tuple[str, str]:
         return self.provider_for(role), self.model_for(role)
@@ -303,6 +340,7 @@ class ProjectConfig(BaseModel):
     docs: Docs = Field(default_factory=Docs)
     verify: Verify = Field(default_factory=Verify)
     git: Git = Field(default_factory=Git)
+    run: AppRun = Field(default_factory=AppRun)
     agents: Agents = Field(default_factory=Agents)
     limits: Limits = Field(default_factory=Limits)
     gates: Gates = Field(default_factory=Gates)

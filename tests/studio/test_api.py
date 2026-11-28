@@ -562,7 +562,7 @@ def test_invalid_key_is_reported_and_models_endpoint_does_not_crash(client, mock
     assert models["items"] == [] and models["error"]["kind"] == "INVALID_KEY"
 
 
-def test_env_keys_are_read_only_from_the_ui(client, monkeypatch):
+def test_env_keys_are_only_a_fallback_the_ui_key_wins(client, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "AIzaFROMENV12345")
     gem = next(p for p in client.get("/api/providers").json()["items"] if p["id"] == "gemini")
     assert gem["status"]["key_source"] == "env" and "FROMENV" not in str(gem)
@@ -570,7 +570,8 @@ def test_env_keys_are_read_only_from_the_ui(client, monkeypatch):
     assert r.status_code == 400 and "variable de entorno" in r.json()["error"]
     # pragma: allowlist nextline secret
     r = client.put("/api/providers/gemini", json={"api_key": "AIzaOTHER0000"})
-    assert r.status_code == 400
+    assert r.status_code == 200 and r.json()["status"]["key_source"] == "file"
+    assert r.json()["status"]["last4"] == "0000"
 
 
 def test_bad_urls_and_unknown_providers_are_rejected(client):
@@ -655,7 +656,7 @@ def test_pause_from_the_api_cuts_the_run_and_resume_continues(client, monkeypatc
     assert client.get("/api/runs").json()["items"][0]["paused"] is False
 
 
-def test_models_in_use_report_probe_and_env_override(client, monkeypatch):
+def test_models_in_use_report_probe_and_ignore_the_environment(client, monkeypatch):
     from factory_app import probe
 
     cfg = client.get("/api/config").json()["config"]
@@ -664,16 +665,11 @@ def test_models_in_use_report_probe_and_env_override(client, monkeypatch):
     assert client.put("/api/config", json=cfg).status_code == 200
     probe._store("openai", "gpt-x", {"provider": "openai", "model": "gpt-x", "status": "OK",
                                      "message": "", "at": 1, "seconds": 1})
-    monkeypatch.delenv("FACTORY_MODEL", raising=False)
+    monkeypatch.setenv("FACTORY_MODEL", "gemini-env")  # ya no existe: no cambia nada
     items = {i["model"]: i for i in client.get("/api/models/in-use").json()["items"]}
     assert items["gpt-x"]["roles"] == ["reviewer"] and items["gpt-x"]["probe"]["status"] == "OK"
-    assert items["gemini-a"]["probe"] is None and items["gemini-a"]["env_override"] is False
-    monkeypatch.setenv("FACTORY_MODEL", "gemini-env")
-    items = {i["model"]: i for i in client.get("/api/models/in-use").json()["items"]}
-    assert "gemini-a" not in items
-    assert items["gemini-env"]["env_override"] is True
-    assert items["gemini-env"]["configured_model"] == "gemini-a"
-    assert items["gpt-x"]["env_override"] is False  # no aplica a otros proveedores
+    assert items["gemini-a"]["probe"] is None
+    assert "gemini-env" not in items and "env_override" not in items["gemini-a"]
 
 
 def test_new_projects_propose_the_last_model_that_passed_the_probe(client, tmp_path):

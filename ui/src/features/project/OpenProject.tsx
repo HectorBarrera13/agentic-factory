@@ -1,4 +1,4 @@
-import { ArrowLeft, Bot, Check, FolderOpen, FolderSearch, History, Search, Sparkles, Wand2 } from "lucide-react";
+import { ArrowLeft, Bot, Check, FolderOpen, FolderSearch, History, Search, Wand2 } from "lucide-react";
 import * as React from "react";
 import {
   Badge,
@@ -11,11 +11,12 @@ import {
   ListInput,
   Select,
 } from "@/components/ui";
+import { BrandMark } from "@/components/BrandMark";
 import { api, errorMessage, type Detected, type ProjectConfig } from "@/lib/api";
 import { useApp, useLoad } from "@/lib/app-state";
 import { ModelPicker } from "@/features/settings/ModelPicker";
 import { ProviderSelect } from "@/features/settings/SettingsView";
-import { VerifyEditor } from "@/features/settings/VerifyEditor";
+import { cmdText, VerifyEditor } from "@/features/settings/VerifyEditor";
 
 export function WelcomeScreen({ onOpen, unconfigured }: { onOpen: (browse?: boolean) => void; unconfigured?: boolean }) {
   const { session } = useApp();
@@ -23,9 +24,7 @@ export function WelcomeScreen({ onOpen, unconfigured }: { onOpen: (browse?: bool
   return (
     <div className="flex h-full items-center justify-center p-8">
       <div className="w-full max-w-lg text-center">
-        <div className="mx-auto mb-5 flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-          <Sparkles className="size-7" />
-        </div>
+        <BrandMark size={56} className="mx-auto mb-5 drop-shadow-sm" />
         <h1 className="text-xl font-semibold">Factory Studio</h1>
         <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
           Tu código a un lado, tu fábrica al otro: Change Requests, runs con gates humanos y
@@ -323,6 +322,32 @@ export function OpenProjectDialog({
                 commands={config.verify.commands}
                 onChange={(cmds) => patch((c) => (c.verify.commands = cmds))}
               />
+            </section>
+            <section>
+              <div className="mb-2 flex items-center justify-between">
+                <h4 className="text-xs font-semibold">Ejecutar la app</h4>
+                <Badge>detectado; se cambia en la vista Ejecutar</Badge>
+              </div>
+              <div className="grid grid-cols-[1fr_8rem] gap-3">
+                <Field label="Comando de inicio">
+                  <Input
+                    aria-label="Comando de inicio"
+                    className="font-mono text-xs"
+                    placeholder="p. ej. npm run dev"
+                    value={cmdText(config.run?.command ?? [])}
+                    onChange={(e) => patch((c) => (c.run = { ...c.run, command: e.target.value }))}
+                  />
+                </Field>
+                <Field label="Carpeta">
+                  <Input
+                    aria-label="Carpeta de ejecución"
+                    className="font-mono text-xs"
+                    placeholder="(raíz)"
+                    value={config.run?.cwd ?? ""}
+                    onChange={(e) => patch((c) => (c.run = { ...c.run, cwd: e.target.value }))}
+                  />
+                </Field>
+              </div>
             </section>
             {error ? <Callout tone="danger" title="Configuración inválida">{error}</Callout> : null}
             <div className="flex justify-between">

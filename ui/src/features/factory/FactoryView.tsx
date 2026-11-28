@@ -234,7 +234,7 @@ function CrListItem({
       style={{ ["--i" as string]: index }}
       className={cn(
         "mb-0.5 flex w-full min-w-0 flex-col gap-1 rounded-md px-2.5 py-2 text-left transition-colors duration-150 hover:bg-accent",
-        selected && "bg-accent ring-1 ring-primary/40",
+        selected && "bg-primary/10 ring-1 ring-primary/40 hover:bg-primary/15",
       )}
     >
       <div className="flex min-w-0 items-center justify-between gap-2">

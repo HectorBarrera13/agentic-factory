@@ -25,7 +25,7 @@ de "Resilience: manejo documentado de rate limit / retry / resume" (Definition o
 | Métrica | `llm_retries` y `last_llm_note` persistidos en `factory-state.json` (medible en evals §19.1); cuenta los reintentos por petición y por fase, tanto los que terminaron en éxito como los agotados |
 | Respuesta vacía o sin línea `RECOMMENDATION:` (Intake/Planner) | **No** se toma como PROCEED: el run queda `ESCALATED` (`stop_reason` "sin RECOMMENDATION valida") y se reanuda con una decisión del gate correspondiente |
 | Error no transitorio (p. ej. `KeyError` de plantilla ADK) | Sin reintento: se propaga y el run sigue en su checkpoint |
-| Cambio de proveedor/modelo | `FACTORY_MODEL` en `.env` sin tocar código (routing 3.8-flash ↔ 3.5-flash-lite observado en producción) |
+| Cambio de proveedor/modelo | Factory Studio › Ajustes › Agentes (o `[agents] model` en `.factory/config.toml`) sin tocar código (routing 3.8-flash ↔ 3.5-flash-lite observado en producción) |
 
 ## Reglas del curso que cumplimos (y una que NO hacemos)
 
@@ -48,8 +48,10 @@ de "Resilience: manejo documentado de rate limit / retry / resume" (Definition o
 ## Cómo reproducir la prueba (eval E-rate-limit)
 
 ```bash
-FACTORY_MODEL=gemini-3.8-flash python -m factory_app.orchestrator CR-XXX --adk
+# [agents] model = "gemini-3.8-flash" (Ajustes)
+python -m factory_app.orchestrator CR-XXX --adk
 # -> TransientModelError con ventana de resume; factory-state.json conserva INTAKE_PENDING
-FACTORY_MODEL=gemini-3.5-flash-lite python -m factory_app.orchestrator CR-XXX --adk
+# [agents] model = "gemini-3.5-flash-lite" (Ajustes)
+python -m factory_app.orchestrator CR-XXX --adk
 # -> reanuda y avisa donde debe (gate)
 ```

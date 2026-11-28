@@ -1,18 +1,10 @@
-"""Carga .env ANTES de cualquier import de agentes (el modelo se resuelve al construirlos).
+"""Paquete de la fabrica. Sin `.env`: proveedores, claves y modelos se configuran en Factory
+Studio (Ajustes) y en `.factory/config.toml` del proyecto.
 
 `root_agent` / `app` (playground de ADK) se importan perezosamente: la CLI, los servicios y
 Factory Studio no pagan el costo de cargar google-adk si no corren agentes.
 """
 from __future__ import annotations
-
-from pathlib import Path
-
-try:
-    from dotenv import load_dotenv
-
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
-except ImportError:  # pragma: no cover
-    pass
 
 __all__ = ["app", "root_agent"]
 

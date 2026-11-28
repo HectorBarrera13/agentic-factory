@@ -56,6 +56,11 @@ interface AppState {
   setSettingsTab: (tab: string) => void;
   /** El editor informa el archivo activo para que la ruta lo recuerde. */
   setCodeFile: (file: { root: string; path: string } | null) => void;
+  /** Destino de la vista Ejecutar (null = rama base). */
+  appTarget: string | null;
+  setAppTarget: (target: string | null) => void;
+  /** Abre la vista Ejecutar sobre un destino. */
+  openAppRun: (target: string | null) => void;
 }
 
 const Ctx = React.createContext<AppState | null>(null);
@@ -107,6 +112,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setView = React.useCallback((v: View) => patchRoute({ view: v }), [patchRoute]);
   const setSelectedRun = React.useCallback((id: string | null) => patchRoute({ run: id }), [patchRoute]);
   const setSettingsTab = React.useCallback((tab: string) => patchRoute({ tab }), [patchRoute]);
+  const setAppTarget = React.useCallback((target: string | null) => patchRoute({ target }), [patchRoute]);
   const setCodeFile = React.useCallback(
     (file: { root: string; path: string } | null) => patchRoute({ file }),
     [patchRoute],
@@ -238,6 +244,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     settingsTab: route.tab,
     setSettingsTab,
     setCodeFile,
+    appTarget: route.target,
+    setAppTarget,
+    openAppRun: (target) => patchRoute({ view: "run", target }),
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

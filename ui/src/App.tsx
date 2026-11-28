@@ -6,16 +6,19 @@ import {
   FolderOpen,
   Info,
   Moon,
+  Play,
   Settings,
   Sun,
   UserRound,
   X,
 } from "lucide-react";
 import * as React from "react";
+import { BrandMark } from "@/components/BrandMark";
 import { Button, Callout, Select } from "@/components/ui";
 import { CodeView } from "@/features/code/CodeView";
 import { FactoryView } from "@/features/factory/FactoryView";
 import { OpenProjectDialog, WelcomeScreen } from "@/features/project/OpenProject";
+import { RunAppView } from "@/features/run/RunAppView";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { roleLabel } from "@/lib/api";
 import { useApp, type View } from "@/lib/app-state";
@@ -24,7 +27,8 @@ import { cn } from "@/lib/utils";
 const ITEMS: { id: View; label: string; icon: React.ReactNode; key: string }[] = [
   { id: "code", label: "Código", icon: <Code2 />, key: "1" },
   { id: "factory", label: "Factory", icon: <Factory />, key: "2" },
-  { id: "settings", label: "Ajustes", icon: <Settings />, key: "3" },
+  { id: "run", label: "Ejecutar", icon: <Play />, key: "3" },
+  { id: "settings", label: "Ajustes", icon: <Settings />, key: "4" },
 ];
 
 function ActivityBar() {
@@ -40,8 +44,8 @@ function ActivityBar() {
         className="nav-indicator absolute left-0 top-0 h-7 w-[3px] rounded-r-full bg-primary"
         style={{ transform: `translateY(${64 + Math.max(0, ITEMS.findIndex((i) => i.id === view)) * 48}px)` }}
       />
-      <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
-        F
+      <div className="mb-2" title="Factory Studio">
+        <BrandMark size={36} />
       </div>
       {ITEMS.map((item) => (
         <button
@@ -222,7 +226,7 @@ export default function App() {
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.altKey && ["1", "2", "3"].includes(e.key)) {
+      if (e.altKey && ["1", "2", "3", "4"].includes(e.key)) {
         e.preventDefault();
         setView(ITEMS[Number(e.key) - 1].id);
       }
@@ -235,6 +239,7 @@ export default function App() {
     return (
       <div className="flex h-full items-center justify-center p-6">
         <div className="w-full max-w-md space-y-3">
+          <BrandMark size={40} className="mb-1" />
           <Callout tone="danger" title="No se pudo conectar con Factory Studio" icon={<AlertTriangle />}>
             {loadError}. Abre la URL con token que mostró la terminal (
             <code>python -m factory_ui</code>).
@@ -249,7 +254,9 @@ export default function App() {
   if (!session) {
     return (
       <div role="status" aria-label="Cargando…" className="flex h-full items-center justify-center gap-3 text-sm text-muted-foreground">
-        <span className="anim-pulse flex size-9 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">F</span>
+        <span className="anim-pulse rounded-lg">
+          <BrandMark size={36} decorative />
+        </span>
         Cargando Factory Studio…
       </div>
     );
@@ -269,6 +276,8 @@ export default function App() {
             <CodeView />
           ) : view === "factory" ? (
             <FactoryView />
+          ) : view === "run" ? (
+            <RunAppView />
           ) : (
             <SettingsView />
           )}

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { api, type ActivityEvent, type Phase, type RunState } from "./api";
-import { stepStates } from "./phases";
+import { isSuccess, stepStates } from "./phases";
 import type { RoleId } from "./roles";
 
 // ---------------------------------------------------------------- carga incremental
@@ -183,7 +183,7 @@ export function deriveFlow(state: RunState, events: ActivityEvent[], phases: Pha
       const s = stepOf[n.step];
       n.status = s === "done" ? "done" : s === "failed" ? "failed" : s === "waiting" ? "waiting" : s === "current" ? (busy ? "running" : "idle") : "idle";
     }
-    if (state.status === "READY FOR HUMAN MERGE") byId.end.status = "done";
+    if (isSuccess(state.status)) byId.end.status = "done";
   }
 
   for (const e of events) {
@@ -274,7 +274,7 @@ export function deriveFlow(state: RunState, events: ActivityEvent[], phases: Pha
         target.message = e.reason;
       }
     } else if (e.kind === "done") {
-      byId.end.status = e.status === "READY FOR HUMAN MERGE" ? "done" : "failed";
+      byId.end.status = isSuccess(String(e.status)) ? "done" : "failed";
     }
   }
 
@@ -283,7 +283,7 @@ export function deriveFlow(state: RunState, events: ActivityEvent[], phases: Pha
     const n = byId[GATE_NODE[state.awaiting_gate]];
     if (n && n.status !== "failed") n.status = "waiting";
   }
-  if (state.status === "READY FOR HUMAN MERGE") byId.end.status = "done";
+  if (isSuccess(state.status)) byId.end.status = "done";
   if (state.status === "NOT READY") byId.end.status = "failed";
   if (state.paused && !busy) {
     const def = FLOW.find((n) => n.step === STATUS_STEP[state.paused!.status]);

@@ -64,8 +64,6 @@ const model = (status: "OK" | "QUOTA" | null): ModelInUse => ({
   model: "gemini-a",
   roles: ["intake", "planner"],
   probe: status ? { provider: "gemini", model: "gemini-a", status, message: "429", temperature_supported: true, at: 1, seconds: 1 } : null,
-  env_override: false,
-  configured_model: null,
 });
 
 function mockBase(run: RunDetail, models: ModelInUse[]) {
@@ -153,12 +151,6 @@ describe("RunBoard", () => {
     expect(localStorage.getItem("factory.mode")).toBe("fake");
   });
 
-  it("FACTORY_MODEL del entorno no pasa en silencio", async () => {
-    mockBase(detail(), [{ ...model("OK"), model: "gemini-env", env_override: true, configured_model: "gemini-a" }]);
-    render(<AppProvider><RunBoard changeId="CR-001" /></AppProvider>);
-    expect(await screen.findByText("FACTORY_MODEL del entorno reemplaza el modelo")).toBeInTheDocument();
-  });
-
   it("un run en curso se puede pausar", async () => {
     mockBase(detail({ busy: true, outcome: { kind: "running", at: 1 } }), [model("OK")]);
     const pause = vi.spyOn(api, "pause").mockResolvedValue({ kind: "running", pausing: true, at: 1 });
@@ -202,13 +194,49 @@ describe("Escalado y Reintentar", () => {
   it("Reintentar aparece en ESCALATED y NOT READY, no en READY", async () => {
     mockRun({ status: "READY FOR HUMAN MERGE" });
     const { unmount } = render(<AppProvider><RunBoard changeId="CR-001" /></AppProvider>);
-    expect((await screen.findAllByText("Listo para merge humano")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Listo para completar")).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /Reintentar/ })).not.toBeInTheDocument();
     unmount();
     vi.restoreAllMocks();
     mockRun({ status: "NOT READY", stop_reason: "gate release: REJECTED" });
     render(<AppProvider><RunBoard changeId="CR-001" /></AppProvider>);
     expect(await screen.findByRole("button", { name: /Reintentar/ })).toBeInTheDocument();
+  });
+
+  it("un run READY ofrece Completar, que firma el Release Manager y llama al servidor", async () => {
+    const RM = { id: "rm", name: "Rita", roles: ["release manager"] };
+    mockBase(detail({ worktree: ".factory/worktrees/CR-001" }, {
+      status: "READY FOR HUMAN MERGE", branch: "factory/CR-001", base_commit: "abc", source_branch: "feature/x",
+    }), [model("OK")]);
+    vi.spyOn(api, "session").mockResolvedValue({ ...SESSION, profiles: [RM] });
+    localStorage.setItem("factory.signer", JSON.stringify({ id: "rm", role: "release manager" }));
+    vi.spyOn(api, "diff").mockResolvedValue({ base: "abc", branch: "factory/CR-001", files: [{ status: "M", path: "a.py" }] });
+    const complete = vi.spyOn(api, "complete").mockResolvedValue({
+      change_id: "CR-001", completed_at: "x", completed_by: "Rita (Release Manager)", target_branch: "feature/x",
+      merge_commit: "1234567890", worktree_removed: true, branch_deleted: true,
+    });
+    render(<AppProvider><RunBoard changeId="CR-001" /></AppProvider>);
+    expect(await screen.findByRole("button", { name: /Probar en Ejecutar/ })).toBeInTheDocument();
+    await userEvent.click((await screen.findAllByRole("button", { name: /^Completar$/ }))[0]);
+    expect(await screen.findByText(/1 archivo\(s\) cambiado/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Completar en feature\/x/ }));
+    expect(complete).toHaveBeenCalledWith("CR-001", { profile_id: "rm", role: "release manager" });
+  });
+
+  it("un run COMPLETED dice dónde quedó integrado y ya no ofrece Completar", async () => {
+    mockRun({
+      status: "COMPLETED",
+      branch: "factory/CR-001",
+      completion: {
+        change_id: "CR-001", completed_at: "x", completed_by: "Rita (Release Manager)", target_branch: "main",
+        merge_commit: "abcdef1234", worktree_removed: true, branch_deleted: true, // pragma: allowlist secret
+      },
+    });
+    render(<AppProvider><RunBoard changeId="CR-001" /></AppProvider>);
+    expect(await screen.findByText(/Integrado en/)).toBeInTheDocument();
+    expect(screen.getByText("abcdef1")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Completar$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Reintentar/ })).not.toBeInTheDocument();
   });
 
   it("NOT READY por el release muestra el motivo del Release Manager", async () => {

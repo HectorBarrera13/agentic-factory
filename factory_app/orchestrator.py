@@ -12,7 +12,9 @@ Reglas duras (AGENTS.md del curso):
       (`awaiting_gate` + `gate_opened_at`): no hay pre-aprobaciones.
     - verification FAIL jamas llega a review (R4 del curso).
     - MAX_FIX_ROUNDS por tipo (verificacion / findings); al superarlo el run queda ESCALATED.
-    - Ningun camino produce merge: el estado maximo es READY FOR HUMAN MERGE.
+    - Ningun camino del motor produce merge: su estado maximo es READY FOR HUMAN MERGE.
+      Integrar la rama del run en su rama de origen (COMPLETED) es una accion HUMANA y
+      firmada (`services.complete_run` -> `integrate_run_branch`), nunca de un agente.
     - Los hallazgos se consumen por ronda: tras un fix, la nueva revision exige
       decisiones nuevas (no vale la decision anterior).
 
@@ -38,7 +40,7 @@ from .project import Limits
 MAX_FIX_ROUNDS = Limits().verify_rounds
 PROMPT_FIELD_CAP = 12_000
 
-TERMINAL = {"READY FOR HUMAN MERGE", "NOT READY", "ESCALATED"}
+TERMINAL = {"READY FOR HUMAN MERGE", "NOT READY", "ESCALATED", "COMPLETED"}
 GATE_ORDER = ("requirements", "plan", "review", "release")
 
 
@@ -405,7 +407,7 @@ class ADKExecutor(AgentExecutor):
                     _probe_failed(model, phase, exc)
                     raise TransientModelError(
                         f"{phase}: cuota free-tier; reintentar en ~{hint // 60} min O "
-                        "cambiar FACTORY_MODEL (pool de quota distinto, p. ej. "
+                        "cambiar el modelo en Ajustes (pool de quota distinto, p. ej. "
                         "gemini-3.5-flash-lite); run resumible"
                     ) from exc
                 if attempt >= max_retries:
@@ -936,6 +938,11 @@ def _create_run_branch(change_id: str, state: dict) -> dict:
     branch = p.branch(change_id)
     if not _has_git():
         return {"branch": branch}
+    # rama de origen: donde el humano trabajaba al crear el run (ahi vuelve el trabajo al
+    # completarlo); en detached HEAD, la rama base configurada
+    source = state.get("source_branch") or (
+        _git(["branch", "--show-current"]).stdout.strip() or p.config.git.base_branch
+    )
     if _git(["rev-parse", "--verify", branch]).returncode != 0:
         base = _git(["rev-parse", "HEAD"]).stdout.strip()
         r = _git(["branch", branch, base])
@@ -947,6 +954,7 @@ def _create_run_branch(change_id: str, state: dict) -> dict:
     return {
         "branch": branch,
         "base_commit": base,
+        "source_branch": source,
         "worktree": wt.relative_to(p.root).as_posix(),
     }
 
@@ -983,6 +991,97 @@ def remove_worktree(change_id: str) -> bool:
     if r.returncode != 0:
         raise Blocked(f"{change_id}: no se pudo borrar el worktree: {r.stderr.strip()}")
     return True
+
+
+def _checked_out_at(branch: str) -> list[Path]:
+    """Carpetas (raiz o worktrees) que tienen `branch` en checkout."""
+    out, current = [], None
+    for line in _git(["worktree", "list", "--porcelain"]).stdout.splitlines():
+        if line.startswith("worktree "):
+            current = Path(line[len("worktree "):])
+        elif line == f"branch refs/heads/{branch}" and current is not None:
+            out.append(current.resolve())
+    return out
+
+
+def integrate_run_branch(change_id: str, target: str, message: str) -> dict:
+    """Accion HUMANA (Completar): `git merge --no-ff <rama del run>` en `target`.
+
+    - `target` en checkout en la raiz del proyecto: merge ahi; exige que no haya cambios
+      sin commitear en archivos versionados (no se mezcla trabajo a medias del humano).
+    - `target` en checkout en otro worktree: se rechaza (es de otra persona/sesion).
+    - `target` sin checkout: worktree temporal, merge y se quita.
+    Conflicto => `merge --abort` y Blocked con los archivos; nada cambia. Exito => se quita
+    el worktree del run y se borra su rama con `branch -d` (seguro: ya esta integrada).
+    """
+    p = project()
+    branch = p.branch(change_id)
+    if _git(["rev-parse", "--verify", f"refs/heads/{branch}"]).returncode != 0:
+        raise Blocked(f"{change_id}: no existe la rama {branch}")
+    if _git(["rev-parse", "--verify", f"refs/heads/{target}"]).returncode != 0:
+        raise Blocked(f"{change_id}: no existe la rama de origen {target}")
+    wt = p.worktree(change_id)
+    if (wt / ".git").exists():
+        dirty = _git(["status", "--porcelain", "--untracked-files=no"], wt).stdout.strip()
+        if dirty:
+            raise Blocked(
+                f"{change_id}: el worktree del run tiene cambios sin commitear:\n{dirty}\n"
+                "Comitealos o descartalos antes de completar."
+            )
+    places = _checked_out_at(target)
+    root = p.root.resolve()
+    temp: Path | None = None
+    if root in places:
+        cwd = root
+        dirty = _git(["status", "--porcelain", "--untracked-files=no"], cwd).stdout.strip()
+        if dirty:
+            raise Blocked(
+                f"{change_id}: tu rama {target} tiene cambios sin commitear:\n{dirty}\n"
+                "Comitealos o guardalos (git stash) y vuelve a completar."
+            )
+    elif places:
+        raise Blocked(
+            f"{change_id}: la rama {target} esta en checkout en {places[0]}; completa desde "
+            "ahi o libera esa rama."
+        )
+    else:
+        temp = p.worktrees_dir / f"_complete-{change_id}"
+        temp.parent.mkdir(parents=True, exist_ok=True)
+        _git(["worktree", "prune"])
+        r = _git(["worktree", "add", "-q", str(temp), target])
+        if r.returncode != 0:
+            raise Blocked(f"{change_id}: no se pudo preparar {target}: {r.stderr.strip()}")
+        cwd = temp
+    try:
+        ahead = _git(["rev-list", "--count", f"{target}..{branch}"], cwd).stdout.strip()
+        if ahead == "0":  # nada nuevo en la rama del run (ya integrada o sin cambios)
+            r, merge_commit = None, ""
+        else:
+            r = _git(["merge", "--no-ff", "--no-edit", "-m", message, branch], cwd)
+        if r is not None and r.returncode != 0:
+            conflicts = _git(["diff", "--name-only", "--diff-filter=U"], cwd).stdout.split()
+            _git(["merge", "--abort"], cwd)
+            detail = ", ".join(conflicts) if conflicts else (r.stderr or r.stdout).strip()
+            raise Blocked(
+                f"{change_id}: el merge en {target} tiene conflictos ({detail}); no se "
+                "cambio nada. Resuelvelos a mano (git merge " + branch + ") o actualiza la "
+                "rama del run."
+            )
+        if r is not None:
+            merge_commit = _git(["rev-parse", "HEAD"], cwd).stdout.strip()
+    finally:
+        if temp is not None:
+            _git(["worktree", "remove", "--force", str(temp)])
+            _git(["worktree", "prune"])
+    worktree_removed = remove_worktree(change_id)
+    _git(["worktree", "prune"])
+    deleted = _git(["branch", "-d", branch]).returncode == 0
+    return {
+        "target_branch": target,
+        "merge_commit": merge_commit,
+        "worktree_removed": worktree_removed,
+        "branch_deleted": deleted,
+    }
 
 
 def archive_run_branch(change_id: str, attempt: int) -> str | None:
@@ -1988,7 +2087,7 @@ def build_traceability(run: dict, run_dir: Path) -> str:
 if __name__ == "__main__":
     import sys
 
-    from .context import FACTORY_REPO, set_project
+    from .context import set_project
     from .project import load_project
 
     args = sys.argv[1:]
@@ -1998,13 +2097,9 @@ if __name__ == "__main__":
         args = args[:i] + args[i + 2 :]
     mode = "adk" if "--adk" in args else "fake"
     args = [a for a in args if a != "--adk"]
-    if mode == "adk":  # credenciales: .env (gitignoreado) o ~/.agentic-factory/credentials.json
-        from dotenv import load_dotenv
-
+    if mode == "adk":  # credenciales: ~/.agentic-factory/credentials.json (Ajustes de Studio)
         from . import credentials
 
-        load_dotenv(FACTORY_REPO / ".env")
-        load_dotenv(project().root / ".env")
         credentials.apply_to_env()
     ex: AgentExecutor = ADKExecutor() if mode == "adk" else FakeExecutor()
     try:

@@ -2,11 +2,12 @@
 
 `~/.agentic-factory/credentials.json` (o `FACTORY_HOME`): por proveedor `api_key` y, para
 servidores locales, `url`. Reglas:
-- Una variable de entorno REAL gana al archivo (el `.env` del repo sigue funcionando porque
-  se carga al entorno). Lo que viene del entorno no se edita ni se borra desde la UI.
+- Lo configurado en la UI (el archivo) MANDA. Una variable de entorno real solo se usa como
+  respaldo cuando la UI no tiene valor para ese proveedor (util en CI o en la CLI). No hay
+  `.env`: la configuracion se hace en Factory Studio > Ajustes > Proveedores.
 - La clave nunca se devuelve: `status()` solo dice si hay, de donde viene y sus 4 ultimos.
 - `apply_to_env()` deja las claves del archivo en el entorno del proceso (los SDK las leen
-  de ahi) sin pisar variables reales.
+  de ahi), por encima de una variable real; al borrar la clave de la UI se restaura la real.
 """
 
 from __future__ import annotations
@@ -33,6 +34,8 @@ DEFAULT_URLS = {"ollama": "http://localhost:11434"}
 _lock = threading.Lock()
 # variables que pusimos nosotros desde el archivo (no son "reales" del entorno)
 _applied: dict[str, str] = {}
+# valor real que habia antes de que el archivo lo reemplazara (None = no existia)
+_original: dict[str, str | None] = {}
 
 
 def home() -> Path:
@@ -74,9 +77,9 @@ def _write(data: dict) -> None:
 def _env_value(var: str) -> str | None:
     """Valor real del entorno (ignora lo que pusimos desde el archivo)."""
     value = os.environ.get(var)
-    if not value or _applied.get(var) == value:
-        return None
-    return value
+    if value and var in _applied and _applied[var] == value:
+        return _original.get(var) or None
+    return value or None
 
 
 def _validate_url(url: str) -> str:
@@ -87,27 +90,32 @@ def _validate_url(url: str) -> str:
 
 
 def get_key(provider: str) -> str | None:
+    """Clave de la UI; si no hay, la de una variable de entorno real (respaldo)."""
     _known(provider)
+    if saved := (_read().get(provider) or {}).get("api_key"):
+        return saved
     for var in ENV_VARS[provider][0]:
         if value := _env_value(var):
             return value
-    return (_read().get(provider) or {}).get("api_key") or None
+    return None
 
 
 def get_url(provider: str) -> str | None:
     _known(provider)
+    if saved := (_read().get(provider) or {}).get("url"):
+        return saved
     var = ENV_VARS[provider][1]
     if var and (value := _env_value(var)):
         return value.rstrip("/")
-    return (_read().get(provider) or {}).get("url") or DEFAULT_URLS.get(provider)
+    return DEFAULT_URLS.get(provider)
 
 
 def _source(provider: str, field: str) -> str:
+    if (_read().get(provider) or {}).get(field):
+        return "file"
     keys, url_var = ENV_VARS[provider]
     names = keys if field == "api_key" else ((url_var,) if url_var else ())
-    if any(_env_value(v) for v in names):
-        return "env"
-    return "file" if (_read().get(provider) or {}).get(field) else "none"
+    return "env" if any(_env_value(v) for v in names) else "none"
 
 
 def status(provider: str) -> dict:
@@ -132,8 +140,6 @@ def save(provider: str, api_key: str | None = None, url: str | None = None) -> d
         if api_key is not None:
             if not keys:
                 raise FactoryError(f"{provider} no usa API key")
-            if any(_env_value(v) for v in keys):
-                raise FactoryError("la clave viene de una variable de entorno; cambiala ahi")
             api_key = api_key.strip()
             if not api_key or any(c.isspace() for c in api_key):
                 raise FactoryError("API key vacia o con espacios")
@@ -151,7 +157,8 @@ def save(provider: str, api_key: str | None = None, url: str | None = None) -> d
 def delete_key(provider: str) -> dict:
     _known(provider)
     if _source(provider, "api_key") == "env":
-        raise FactoryError("la clave viene de una variable de entorno; no se borra desde la UI")
+        raise FactoryError("no hay clave guardada en la UI: la actual viene de una variable de "
+                           "entorno (respaldo) y se cambia ahi")
     with _lock:
         data = _read()
         entry = dict(data.get(provider) or {})
@@ -163,22 +170,30 @@ def delete_key(provider: str) -> dict:
 
 
 def apply_to_env() -> None:
-    """Expone las claves del archivo en el entorno del proceso (sin pisar las reales)."""
+    """Expone las claves/URLs del archivo en el entorno del proceso (los SDK leen de ahi).
+
+    El archivo gana a una variable real (se recuerda su valor y se restaura si el valor de la
+    UI se borra). Gemini: la clave se pone en todos sus alias, porque google-genai prefiere
+    GOOGLE_API_KEY si esta definida."""
     data = _read()
     with _lock:
         for provider, (keys, url_var) in ENV_VARS.items():
             entry = data.get(provider) or {}
-            pairs = [(keys[0], entry.get("api_key"))] if keys else []
+            pairs = [(var, entry.get("api_key")) for var in keys]
             if url_var:
                 pairs.append((url_var, entry.get("url")))
             for var, value in pairs:
                 current = os.environ.get(var)
                 ours = var in _applied and _applied[var] == current
-                if current and not ours:
-                    continue  # variable real: manda el entorno
                 if value:
+                    if not ours:
+                        _original[var] = current
                     os.environ[var] = value
                     _applied[var] = value
                 elif ours:
-                    os.environ.pop(var, None)
+                    previous = _original.pop(var, None)
                     _applied.pop(var, None)
+                    if previous:
+                        os.environ[var] = previous
+                    else:
+                        os.environ.pop(var, None)

@@ -7,7 +7,7 @@
 - openai_compatible -> google.adk LiteLlm("openai/<modelo>", api_base=<url>)
 
 Imports perezosos: el modo fake y la CLI no cargan anthropic/litellm. Las claves salen de
-factory_app.credentials (entorno real > ~/.agentic-factory/credentials.json).
+factory_app.credentials (~/.agentic-factory/credentials.json > entorno real como respaldo).
 
 Los SDKs van con 0 reintentos propios: cada modelo se envuelve en `request_retry.RequestRetry`,
 que repite la PETICION que choco con un 429/503 (contada en la metrica); el backoff por fase

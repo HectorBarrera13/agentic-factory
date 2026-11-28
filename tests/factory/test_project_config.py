@@ -48,8 +48,7 @@ def test_defaults_live_under_dot_factory(tmp_path):
     assert p.branch("CR-7") == "factory/CR-7"
 
 
-def test_toml_roundtrip_preserves_the_config(tmp_path, monkeypatch):
-    monkeypatch.delenv("FACTORY_MODEL", raising=False)
+def test_toml_roundtrip_preserves_the_config(tmp_path):
     cfg = ProjectConfig.model_validate(
         {
             "name": "Demo",
@@ -101,12 +100,11 @@ def test_invalid_configs_are_rejected(data):
         ProjectConfig.model_validate(data)
 
 
-def test_env_model_overrides_the_project_model(monkeypatch):
+def test_environment_never_overrides_the_configured_model(monkeypatch):
+    # sin .env ni FACTORY_MODEL: el modelo es siempre el de Ajustes / config.toml
     cfg = ProjectConfig.model_validate({"agents": {"model": "m-project"}})
-    monkeypatch.delenv("FACTORY_MODEL", raising=False)
-    assert cfg.agents.model_for("intake") == "m-project"
     monkeypatch.setenv("FACTORY_MODEL", "m-env")
-    assert cfg.agents.model_for("intake") == "m-env"
+    assert cfg.agents.model_for("intake") == "m-project"
 
 
 # ---------------------------------------------------------------- verificacion por tipo
@@ -335,8 +333,7 @@ def test_cli_accepts_another_project(ts_project):
 
 
 # ---------------------------------------------------------------- proveedores por rol
-def test_old_configs_default_to_gemini_and_roles_can_switch_provider(monkeypatch):
-    monkeypatch.delenv("FACTORY_MODEL", raising=False)
+def test_old_configs_default_to_gemini_and_roles_can_switch_provider():
     old = ProjectConfig.model_validate({"agents": {"model": "gemini-2.5-flash"}})
     assert old.agents.provider_model_for("coder") == ("gemini", "gemini-2.5-flash")
     cfg = ProjectConfig.model_validate({"agents": {
@@ -350,17 +347,6 @@ def test_old_configs_default_to_gemini_and_roles_can_switch_provider(monkeypatch
     assert a.provider_model_for("security") == ("anthropic", "claude-opus-x")
     assert a.in_use() == [("anthropic", "claude-sonnet-x"), ("openai", "gpt-4.1"),
                           ("anthropic", "claude-opus-x")]
-
-
-def test_factory_model_env_only_applies_to_gemini(monkeypatch):
-    monkeypatch.setenv("FACTORY_MODEL", "gemini-pool-b")
-    cfg = ProjectConfig.model_validate({"agents": {
-        "provider": "anthropic", "model": "claude-sonnet-x",
-        "roles": {"intake": {"provider": "gemini", "model": "gemini-2.5-flash"}}}})
-    assert cfg.agents.model_for("coder") == "claude-sonnet-x"
-    assert cfg.agents.model_for("intake") == "gemini-2.5-flash"  # override explicito gana
-    gem = ProjectConfig.model_validate({"agents": {"provider": "gemini", "model": "g-a"}})
-    assert gem.agents.model_for("coder") == "gemini-pool-b"
 
 
 @pytest.mark.parametrize(

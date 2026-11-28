@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
-import os
 import secrets
 import subprocess
 import sys
@@ -24,7 +24,13 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Body, FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import (
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
@@ -44,12 +50,26 @@ from factory_app.project import (
 )
 from factory_app.roles import FactoryError
 
+from . import apprun as apprun_mod
 from . import detect as detect_mod
 from . import files as files_mod
 from . import runs as runs_mod
 from .store import Profile, Store
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+# Marca de Factory Studio (misma figura que ui/public/favicon.svg y BrandMark.tsx)
+FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" '
+    'rx="8" fill="#4f46e5"/><path d="M10 7.5h12.5v4H14.5v3.25H21v4h-6.5V24.5H10z" '
+    'fill="#ffffff"/><rect x="18.5" y="20.5" width="4" height="4" rx="1" fill="#ffffff" '
+    'opacity="0.65"/></svg>'
+)
+_HEAD = '<meta charset="utf-8"><title>Factory Studio</title><link rel="icon" href="/favicon.svg">'
+
+
+def _page(body: str, status_code: int = 200) -> HTMLResponse:
+    return HTMLResponse(f"<!doctype html><html><head>{_HEAD}</head><body>{body}</body></html>",
+                        status_code=status_code)
 COOKIE = "factory_token"
 PHASES = [
     {"id": "intake", "label": "Intake", "artifact": "01-intake-report.md"},
@@ -70,6 +90,7 @@ class Session:
         self.store = store
         self.project = project
         self.runs = runs_mod.RunManager()
+        self.apps = apprun_mod.AppRunner()
 
     def require(self) -> Project:
         if self.project is None:
@@ -161,6 +182,16 @@ class FindingsBody(BaseModel):
     role: str
 
 
+class AppStartBody(BaseModel):
+    target: str = apprun_mod.BASE
+    command: str | list[str] | None = None  # None = el de la config
+    cwd: str | None = None
+
+
+class AppInputBody(BaseModel):
+    text: str
+
+
 class ProfileBody(BaseModel):
     name: str
     roles: list[str]
@@ -226,22 +257,16 @@ def browse_folder(initial: str = "") -> str | None:
 
 
 def _models_in_use(project: Project) -> list[dict]:
-    """Modelos que usaran los agentes (con FACTORY_MODEL aplicado) y su ultimo probe."""
+    """Modelos que usaran los agentes (los de Ajustes) y su ultimo probe."""
     agents = project.config.agents
-    env_model = os.getenv("FACTORY_MODEL")
     out: dict[tuple[str, str], dict] = {}
     for role in ROLES:
         provider, model = agents.provider_model_for(role)
-        own = (agents.roles.get(role) or None)
-        override = bool(provider == "gemini" and env_model and not (own and own.model)
-                        and env_model != agents.model)
         item = out.setdefault((provider, model), {
             "provider": provider, "model": model, "roles": [],
-            "probe": probe_mod.result(provider, model), "env_override": False,
-            "configured_model": agents.model if override else None,
+            "probe": probe_mod.result(provider, model),
         })
         item["roles"].append(role)
-        item["env_override"] = item["env_override"] or override
     return list(out.values())
 
 
@@ -291,7 +316,14 @@ def create_app(
     if project_root is not None:
         session.open(project_root)
     token = token or secrets.token_urlsafe(24)
-    app = FastAPI(title="Factory Studio", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        session.apps.stop_all()  # al cerrar Studio ningun proceso de la app queda huerfano
+
+    app = FastAPI(title="Factory Studio", docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
     app.state.session = session
     app.state.token = token
     hosts = allowed_hosts
@@ -580,9 +612,50 @@ def create_app(
             removed = remove_worktree(change_id)
         return {"removed": removed}
 
+    @app.post("/api/runs/{change_id}/complete")
+    def complete(change_id: str, body: SignBody):
+        p = session.require()
+        signed = _signature(session, body.profile_id, body.role)
+        return services.complete_run(p, change_id, signed, busy=session.runs.busy(p, change_id))
+
     @app.post("/api/runs/{change_id}/export")
     def export(change_id: str):
         return services.export_evidence(session.require(), change_id)
+
+    # ------------------------------------------------------------ ejecutar la app
+    @app.get("/api/app-run")
+    def app_runs():
+        p = session.require()
+        targets = [{"id": apprun_mod.BASE, "label": "Tu rama",
+                    "branch": detect_mod.current_branch(p.root), "status": None}]
+        for run in services.list_runs(p):
+            cid = run["change_id"]
+            if (p.worktree(cid) / ".git").exists():
+                targets.append({"id": cid, "label": cid, "branch": p.branch(cid),
+                                "status": run["status"]})
+        return {"items": session.apps.statuses(p), "config": p.config.run.model_dump(),
+                "targets": targets}
+
+    @app.get("/api/app-run/candidates")
+    def app_run_candidates(target: str = apprun_mod.BASE):
+        p = session.require()
+        return {"items": detect_mod.run_candidates(session.apps.target_dir(p, target))}
+
+    @app.post("/api/app-run/start")
+    def app_run_start(body: AppStartBody):
+        return session.apps.start(session.require(), body.target, body.command, body.cwd)
+
+    @app.post("/api/app-run/{target}/stop")
+    def app_run_stop(target: str):
+        return session.apps.stop(session.require(), target)
+
+    @app.post("/api/app-run/{target}/input")
+    def app_run_input(target: str, body: AppInputBody):
+        return session.apps.write(session.require(), target, body.text)
+
+    @app.get("/api/app-run/{target}/output")
+    def app_run_output(target: str, after: int = 0):
+        return session.apps.get(session.require(), target).output(after)
 
     # ------------------------------------------------------------ perfiles
     @app.get("/api/profiles")
@@ -614,7 +687,7 @@ def create_app(
                 if await request.is_disconnected():
                     break
                 snap = {**runs_mod.snapshot(session.project, session.runs),
-                        "probes": probe_mod.version}
+                        "probes": probe_mod.version, "apps": session.apps.snapshot()}
                 if snap != last:
                     last = snap
                     sent += 1
@@ -633,26 +706,27 @@ def create_app(
         )
 
     # ------------------------------------------------------------ frontend
+    @app.get("/favicon.svg")
+    def favicon():
+        return Response(FAVICON_SVG, media_type="image/svg+xml",
+                        headers={"Cache-Control": "max-age=86400"})
+
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request):
         supplied = request.query_params.get("token")
         if supplied:
             if not secrets.compare_digest(supplied, token):
-                return HTMLResponse("Token invalido", status_code=401)
+                return _page("<h1>Factory Studio</h1><p>Token invalido.</p>", 401)
             response = RedirectResponse("/", status_code=303)
             response.set_cookie(COOKIE, token, httponly=True, samesite="strict")
             return response
         if request.cookies.get(COOKIE) != token:
-            return HTMLResponse(
-                "<h1>Factory Studio</h1><p>Abre la URL con token que mostró la terminal.</p>",
-                status_code=401,
-            )
+            return _page("<h1>Factory Studio</h1><p>Abre la URL con token que mostró la "
+                         "terminal.</p>", 401)
         index_file = STATIC_DIR / "index.html"
         if not index_file.is_file():
-            return HTMLResponse(
-                "<h1>Factory Studio</h1><p>Frontend sin compilar: ejecuta "
-                "<code>npm install && npm run build</code> en <code>ui/</code>.</p>"
-            )
+            return _page("<h1>Factory Studio</h1><p>Frontend sin compilar: ejecuta "
+                         "<code>npm install && npm run build</code> en <code>ui/</code>.</p>")
         return HTMLResponse(index_file.read_text(encoding="utf-8"))
 
     if (STATIC_DIR / "assets").is_dir():

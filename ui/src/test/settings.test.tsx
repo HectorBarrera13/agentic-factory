@@ -54,10 +54,10 @@ describe("ProvidersPanel", () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
-  it("una clave de variable de entorno no se edita ni se borra desde la UI", () => {
+  it("una clave de variable de entorno es solo respaldo: la UI puede guardar la suya", () => {
     render(<ProvidersPanel providers={PROVIDERS} onChanged={vi.fn()} />);
-    expect(screen.getByLabelText("API key de Google Gemini")).toBeDisabled();
-    expect(screen.getByText(/desde variable de entorno/)).toBeInTheDocument();
+    expect(screen.getByLabelText("API key de Google Gemini")).toBeEnabled();
+    expect(screen.getByText(/respaldo: variable de entorno/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /borrar clave/i })).not.toBeInTheDocument();
   });
 

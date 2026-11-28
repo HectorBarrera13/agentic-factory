@@ -16,6 +16,7 @@ import * as React from "react";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import type { ActivityEvent } from "@/lib/api";
 import { formatDuration, toolPhrase } from "@/lib/activity";
+import { isSuccess } from "@/lib/phases";
 import { RoleIcon, roleInfo } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
@@ -274,7 +275,7 @@ function describe(e: ActivityEvent): [React.ReactNode, React.ReactNode, Tone] {
       return [
         <Flag key="i" />,
         <>Run terminado: <b>{e.status}</b></>,
-        e.status === "READY FOR HUMAN MERGE" ? "success" : "danger",
+        isSuccess(String(e.status)) ? "success" : "danger",
       ];
     default:
       return [<Wrench key="i" />, <span className="font-mono">{e.kind}{e.phase ? ` · ${e.phase}` : ""}</span>, "info"];

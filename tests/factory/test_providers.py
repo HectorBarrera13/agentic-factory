@@ -49,15 +49,39 @@ def test_saved_key_is_masked_and_never_returned():
     assert (credentials.home() / "credentials.json").is_file()
 
 
-def test_real_env_var_wins_and_cannot_be_changed_from_the_ui(monkeypatch):
-    credentials.save("openai", api_key="sk-file-0000aaaa")  # pragma: allowlist secret
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-env-1111bbbb")
+def test_ui_key_wins_over_a_real_env_var_which_is_only_a_fallback(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env-1111bbbb")  # pragma: allowlist secret
+    # sin clave en la UI: la variable real sirve de respaldo (y no se borra desde la UI)
     assert credentials.get_key("openai") == "sk-env-1111bbbb"
     assert credentials.status("openai")["key_source"] == "env"
     with pytest.raises(FactoryError, match="variable de entorno"):
-        credentials.save("openai", api_key="sk-new-2222cccc")  # pragma: allowlist secret
-    with pytest.raises(FactoryError, match="variable de entorno"):
         credentials.delete_key("openai")
+    # guardada en la UI: manda la UI, tambien en el entorno que leen los SDK
+    credentials.save("openai", api_key="sk-file-0000aaaa")  # pragma: allowlist secret
+    assert credentials.get_key("openai") == "sk-file-0000aaaa"
+    assert credentials.status("openai")["key_source"] == "file"
+    assert os.environ["OPENAI_API_KEY"] == "sk-file-0000aaaa"  # pragma: allowlist secret
+    # borrar la de la UI devuelve el respaldo real
+    st = credentials.delete_key("openai")
+    assert st["key_source"] == "env"
+    assert os.environ["OPENAI_API_KEY"] == "sk-env-1111bbbb"  # pragma: allowlist secret
+
+
+def test_ui_url_wins_over_env_url(monkeypatch):
+    monkeypatch.setenv("OLLAMA_HOST", "http://env-host:11434")
+    assert credentials.get_url("ollama") == "http://env-host:11434"
+    credentials.save("ollama", url="http://ui-host:11434")
+    assert credentials.get_url("ollama") == "http://ui-host:11434"
+    assert credentials.status("ollama")["url_source"] == "file"
+
+
+def test_gemini_ui_key_covers_the_google_alias(monkeypatch):
+    monkeypatch.setenv("GOOGLE_API_KEY", "AIzaENVKEY000000")  # pragma: allowlist secret
+    credentials.save("gemini", api_key="AIzaUIKEY1111111")  # pragma: allowlist secret
+    # google-genai prefiere GOOGLE_API_KEY: tambien debe llevar la clave de la UI
+    assert os.environ["GOOGLE_API_KEY"] == "AIzaUIKEY1111111"  # pragma: allowlist secret
+    credentials.delete_key("gemini")
+    assert os.environ["GOOGLE_API_KEY"] == "AIzaENVKEY000000"  # pragma: allowlist secret
 
 
 def test_file_key_is_applied_to_env_and_removed_on_delete():
