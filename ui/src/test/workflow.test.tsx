@@ -229,7 +229,7 @@ describe("Escalado y Reintentar", () => {
       branch: "factory/CR-001",
       completion: {
         change_id: "CR-001", completed_at: "x", completed_by: "Rita (Release Manager)", target_branch: "main",
-        merge_commit: "abcdef1234", worktree_removed: true, branch_deleted: true,
+        merge_commit: "abcdef1234", worktree_removed: true, branch_deleted: true, // pragma: allowlist secret
       },
     });
     render(<AppProvider><RunBoard changeId="CR-001" /></AppProvider>);
