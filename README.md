@@ -15,7 +15,7 @@ Python 3.11+ · Google ADK · Gemini Developer API (AI Studio) por defecto; Anth
 
 ```bash
 uv sync
-cp .env.example .env        # pegar GEMINI_API_KEY de Google AI Studio (GOOGLE_API_KEY tambien vale)
+uv run python -m factory_ui  # Ajustes > Proveedores: pegar la API key (Gemini de AI Studio u otro)
 uv run pytest -q            # 283 passed + 1 xfailed (defecto intencional CR-003)
 uv run ruff check campusflow tests factory_app factory_ui scripts
 python scripts/verify_repo.py
@@ -43,11 +43,11 @@ uv run python -m factory_ui [RUTA_PROYECTO]       # abre http://127.0.0.1:8765/?
   sistema (tkinter, en un proceso aparte; si falta, se escribe la ruta a mano). Si el proyecto no
   tiene `.factory/`, el asistente detecta lenguaje, carpetas y comandos (pyproject / package.json),
   propone como modelo el último que pasó la prueba y tú revisas antes de guardar.
-- **Rutas**: la vista queda en la URL (`#/factory/CR-04`, `#/settings/providers`,
+- **Rutas**: la vista queda en la URL (`#/factory/CR-04`, `#/run/CR-04`, `#/settings/providers`,
   `#/code?root=…&path=…`); recargar o "atrás" vuelve al mismo lugar.
 - **Modo del run**: por defecto *Modelo real*; *Simulación (Fake)* es para probar el flujo sin
   modelo. Antes de avanzar con un modelo que no pasó la prueba, el tablero avisa y pide
-  confirmación; también avisa si `FACTORY_MODEL` del entorno reemplaza el modelo de Ajustes.
+  confirmación. El modelo es siempre el de Ajustes (no hay `.env` ni `FACTORY_MODEL`).
 - **Pausar / reanudar**: "Pausar" corta ya (cancela la llamada al modelo en curso o la espera de
   reintento) y el run queda *pausado* en su último punto de control. "Reanudar" repite esa fase
   desde su inicio. Si se cortó al Coder, sus cambios a medias en el worktree del run se descartan
@@ -60,7 +60,20 @@ uv run python -m factory_ui [RUTA_PROYECTO]       # abre http://127.0.0.1:8765/?
   CR (ver "Reintentar" abajo).
 - **Worktree por run**: al aprobar el plan, el run trabaja en `.factory/worktrees/<CR>` con su rama
   `factory/<CR>`; tu árbol no se toca y puedes seguir editando. El worktree solo se borra con
-  "Quitar worktree" (la rama se conserva). Nunca hay merge automático.
+  "Quitar worktree" (la rama se conserva), al archivar o al completar.
+- **Completar** (run `READY FOR HUMAN MERGE` → `COMPLETED`): trae el trabajo aceptado a la rama en
+  la que estabas al crear el run (`source_branch`, no siempre `main`) con `git merge --no-ff`
+  firmado por el Release Manager, y luego quita el worktree y borra `factory/<CR>` (`git branch
+  -d`). Si esa rama tiene cambios sin commitear o hay conflictos, se aborta y no cambia nada; si
+  la rama no está en checkout en ninguna carpeta se integra en un worktree temporal. El motor
+  nunca hace este merge: es una acción humana explícita (`16-completion.json` queda de evidencia).
+- **Ejecutar** (Alt+3): corre la app del proyecto (CLI, API o frontend) sobre tu rama o sobre el
+  worktree de un run para probar sus cambios antes de completarlo. El comando de inicio
+  (`[run] command`/`cwd`/`url` en `.factory/config.toml`) se detecta al configurar el proyecto
+  (scripts de `package.json`, FastAPI/Flask/Django, `[project.scripts]`, `__main__.py`, `main.py`,
+  frontends en subcarpetas) y se edita ahí mismo. Muestra la salida en vivo, la URL que anuncie la
+  app, acepta entrada estándar y Detener mata el árbol de procesos. Sin shell; solo con un clic
+  humano; al cerrar Studio se detienen todos.
 - **Perfiles locales** (`~/.agentic-factory/profiles.json`): nombre + roles del catálogo
   (Product Owner, Tech Lead, Human Reviewer, Reviewer, Release Manager; no se aceptan otros). Cada
   decisión se firma como `Nombre (Rol)` y el rol se valida contra los roles del gate del proyecto.
@@ -91,12 +104,13 @@ Los scripts CLI siguen funcionando y aceptan `--project RUTA` (por defecto, este
 - **Claves**: en *Ajustes → Proveedores* eliges el proveedor, pegas la clave (o la URL) y
   "Guardar y probar" hace una llamada de listado: *Conectado · N modelos*, *clave inválida* o
   *sin conexión*. Se guardan solo en `~/.agentic-factory/credentials.json` (fuera del proyecto);
-  la UI muestra únicamente los 4 últimos caracteres. Una variable de entorno real
-  (`GEMINI_API_KEY`/`GOOGLE_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OLLAMA_HOST`,
-  `OPENAI_COMPATIBLE_BASE_URL`, o el `.env`) tiene prioridad y no se edita desde la UI.
+  la UI muestra únicamente los 4 últimos caracteres. Lo guardado en la UI manda; una variable de
+  entorno real (`GEMINI_API_KEY`/`GOOGLE_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
+  `OLLAMA_HOST`, `OPENAI_COMPATIBLE_BASE_URL`) solo se usa como respaldo si la UI no tiene valor
+  (útil en CI o en la CLI). No se carga ningún `.env`.
 - **Proveedor por proyecto y por agente**: `[agents] provider/model` es el valor por defecto y
   `[agents.roles.<agente>]` puede cambiar proveedor, modelo o temperatura (si cambia de proveedor,
-  debe indicar modelo). `FACTORY_MODEL` solo aplica cuando el proveedor es Gemini.
+  debe indicar modelo). Ninguna variable de entorno cambia el modelo elegido.
 - **Lista de modelos dinámica**: sale del endpoint de listado de cada proveedor (cache de 10 min,
   botón para recargar); también se puede escribir un nombre a mano.
 - **Probe de modelos**: "Probar" (y, al guardar Ajustes, automáticamente para los modelos en uso)
@@ -122,7 +136,7 @@ uv run python scripts/start_run.py CR-001
 
 # 2. avanzar fases (se DETIENE solo en cada human gate; sin veredicto no sigue)
 uv run python -m factory_app.orchestrator CR-001          # plantillas fake (sin API)
-uv run python -m factory_app.orchestrator CR-001 --adk    # agentes Gemini reales (requiere .env)
+uv run python -m factory_app.orchestrator CR-001 --adk    # agentes reales (claves de Ajustes)
 
 # 3. decisiones humanas: SOLO cuando el run se detuvo en ese gate (no hay pre-aprobaciones).
 #    Cada una firma nombre+rol y queda como artefacto; tras cada una, repetir el paso 2.
@@ -176,7 +190,8 @@ Garantías estructurales (no de prompt):
   respuesta vacía o sin esa línea → `ESCALATED`.
 - `factory-run.json`, `traceability.md` y `14-evidence-summary.md` los genera el motor con
   contadores parseados de evidencia real (también al escalar, para poder exportarlo).
-- Estado máximo = READY FOR HUMAN MERGE; no existe tool de merge.
+- Estado máximo del motor = READY FOR HUMAN MERGE; ningún agente tiene tool de merge. Solo un
+  humano (Release Manager) lo lleva a COMPLETED con "Completar".
 
 Alineación con el instructivo (§8-§18):
 

@@ -141,7 +141,7 @@ describe("Change Requests: lista, archivados y eliminar", () => {
     await userEvent.click(screen.getByRole("tab", { name: /Archivados/ }));
     const item = (await screen.findByText("Viejo")).closest("[data-archived]") as HTMLElement;
     expect(within(item).getByText(/Ana \(product owner\)/)).toBeInTheDocument();
-    expect(within(item).getByTitle("Listo para merge humano")).toBeInTheDocument();
+    expect(within(item).getByTitle("Listo para completar")).toBeInTheDocument();
     await userEvent.click(within(item).getByRole("button", { name: "Restaurar CR-009" }));
     expect(restore).toHaveBeenCalledWith("CR-009");
   });

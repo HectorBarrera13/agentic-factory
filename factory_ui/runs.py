@@ -15,7 +15,7 @@ from pathlib import Path
 
 from factory_app import activity, control, services
 from factory_app import orchestrator as ORCH
-from factory_app.context import FACTORY_REPO, use_project
+from factory_app.context import use_project
 from factory_app.project import Project, normalize_change_id
 from factory_app.roles import FactoryError
 
@@ -56,15 +56,9 @@ class RunManager:
         if mode == "fake":
             return ORCH.FakeExecutor()
         if mode == "adk":
-            try:
-                from dotenv import load_dotenv
-
-                load_dotenv(FACTORY_REPO / ".env")
-            except ImportError:  # pragma: no cover
-                pass
             from factory_app import credentials
 
-            credentials.apply_to_env()  # claves guardadas desde la UI (el entorno real gana)
+            credentials.apply_to_env()  # claves de la UI (el entorno real solo es respaldo)
             return ORCH.ADKExecutor()
         raise FactoryError(f"modo desconocido: {mode!r} (fake | adk)")
 
@@ -249,6 +243,11 @@ def _range(project: Project, cid: str) -> tuple[str, str]:
     base, branch = state.get("base_commit"), state.get("branch")
     if not base or not branch:
         raise FactoryError(f"{cid} aun no tiene rama (se crea al aprobar el plan)")
+    if state.get("status") == "COMPLETED":
+        # la rama del run ya no existe: su punta es el 2.o padre del merge (sin merge: no
+        # habia cambios que integrar)
+        merge = (state.get("completion") or {}).get("merge_commit")
+        return base, f"{merge}^2" if merge else base
     return base, branch
 
 

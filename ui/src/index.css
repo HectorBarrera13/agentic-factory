@@ -40,21 +40,22 @@
 }
 
 :root {
-  --background: #f5f6fa;
+  /* niveles separados: fondo < sidebar < hover (accent); la card blanca resalta sobre todos */
+  --background: #f3f4f8;
   --foreground: #141824;
   --card: #ffffff;
-  --elevated: #fbfbfe;
+  --elevated: #fafbfd;
   --popover: #ffffff;
   --primary: #4f46e5;
   --primary-foreground: #ffffff;
-  --secondary: #eef0f6;
-  --muted: #eff1f6;
-  --muted-foreground: #5b6377;
-  --accent: #e8eaf3;
-  --border: #e1e4ee;
-  --input: #d3d8e4;
+  --secondary: #e5e8f0;
+  --muted: #eceef4;
+  --muted-foreground: #4f5668;
+  --accent: #dce1ec;
+  --border: #d8dce6;
+  --input: #c4cad8;
   --ring: #6366f1;
-  --sidebar: #eef0f6;
+  --sidebar: #eaedf4;
   --info: #2563eb;
   --success: #15803d;
   --warning: #b45309;

@@ -6,6 +6,7 @@ Solo sugiere; el humano revisa y guarda. Nada se escribe aqui.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import tomllib
 from pathlib import Path
@@ -110,6 +111,116 @@ def _node(root: Path) -> dict:
     }
 
 
+# ---------------------------------------------------------------- ejecutar la app
+WEB_HINT = re.compile(r"\b(vite|next|nuxt|astro|webpack|react-scripts|serve|http-server)\b")
+SKIP_SCAN = {*NOT_SOURCE_DIRS, ".venv", "venv", "env", "__pycache__", "site-packages"}
+
+
+def _node_candidates(root: Path, folder: Path) -> list[dict]:
+    try:
+        pkg = json.loads((folder / "package.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    scripts = pkg.get("scripts", {}) if isinstance(pkg, dict) else {}
+    cwd = "" if folder == root else folder.relative_to(root).as_posix()
+    where = f" ({cwd}/)" if cwd else ""
+    out = []
+    for name, cmd in (("dev", ["npm", "run", "dev"]), ("start", ["npm", "start"]),
+                      ("serve", ["npm", "run", "serve"]), ("preview", ["npm", "run", "preview"])):
+        if name in scripts:
+            kind = "web" if WEB_HINT.search(str(scripts[name])) else "app"
+            out.append({"label": f"npm {name}{where}", "command": cmd, "cwd": cwd, "kind": kind,
+                        "detail": str(scripts[name])})
+    return out
+
+
+def _py_files(root: Path) -> list[Path]:
+    """.py del proyecto hasta dos niveles (sin venvs, tests ni dependencias)."""
+    found = []
+    for path in [*root.glob("*.py"), *root.glob("*/*.py"), *root.glob("*/*/*.py")]:
+        rel = path.relative_to(root).parts
+        if any(part.startswith(".") or part in SKIP_SCAN for part in rel[:-1]):
+            continue
+        found.append(path)
+    return sorted(found)[:400]
+
+
+def _module(root: Path, path: Path) -> str:
+    rel = path.relative_to(root)
+    parts = list(rel.with_suffix("").parts)
+    if parts and parts[0] == "src":
+        parts = parts[1:]
+    return ".".join(parts)
+
+
+def _python_candidates(root: Path) -> list[dict]:
+    runner = ["uv", "run"] if (root / "uv.lock").is_file() else ["{python}", "-m"]
+    py = ["uv", "run", "python"] if runner[0] == "uv" else ["{python}"]
+    out: list[dict] = []
+    try:
+        data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        data = {}
+    scripts = ((data.get("project") or {}).get("scripts") or {}) if isinstance(data, dict) else {}
+    for name in scripts:
+        cmd = ["uv", "run", name] if runner[0] == "uv" else [name]
+        out.append({"label": f"script {name}", "command": cmd, "cwd": "", "kind": "app",
+                    "detail": str(scripts[name])})
+    if (root / "manage.py").is_file():
+        out.append({"label": "Django runserver", "command": [*py, "manage.py", "runserver"],
+                    "cwd": "", "kind": "web", "detail": "manage.py"})
+    for path in _py_files(root):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        mod = _module(root, path)
+        m = re.search(r"^(\w+)\s*=\s*FastAPI\(", text, re.M)
+        if m:
+            out.append({"label": f"FastAPI {mod}", "kind": "web", "cwd": "", "detail": path.name,
+                        "command": [*runner, "uvicorn", f"{mod}:{m.group(1)}", "--reload"]})
+            continue
+        m = re.search(r"^(\w+)\s*=\s*Flask\(", text, re.M)
+        if m:
+            out.append({"label": f"Flask {mod}", "kind": "web", "cwd": "", "detail": path.name,
+                        "command": [*runner, "flask", "--app", f"{mod}:{m.group(1)}", "run"]})
+    for init in sorted(root.glob("*/__main__.py")) + sorted(root.glob("src/*/__main__.py")):
+        pkg = init.parent.name
+        if pkg in SKIP_SCAN or pkg.startswith("."):
+            continue
+        out.append({"label": f"python -m {pkg}", "command": [*py, "-m", pkg], "cwd": "",
+                    "kind": "app", "detail": "__main__.py"})
+    for name in ("main.py", "app.py", "manage.py", "run.py", "cli.py"):
+        if name != "manage.py" and (root / name).is_file():
+            out.append({"label": f"python {name}", "command": [*py, name], "cwd": "",
+                        "kind": "app", "detail": name})
+    return out
+
+
+def run_candidates(root: Path) -> list[dict]:
+    """Comandos plausibles para ejecutar la app, el mas probable primero. Solo sugiere."""
+    root = Path(root).resolve()
+    out: list[dict] = []
+    if (root / "package.json").is_file():
+        out += _node_candidates(root, root)
+    python = (root / "pyproject.toml").is_file() or (root / "requirements.txt").is_file()
+    if python or list(root.glob("*.py")):
+        out += _python_candidates(root)
+    # frontends en subcarpeta (p. ej. ui/ o web/ junto a un backend)
+    for sub in sorted(root.iterdir()):
+        hidden = sub.name.startswith(".") or sub.name in SKIP_SCAN
+        if sub.is_dir() and not hidden and (sub / "package.json").is_file():
+            out += _node_candidates(root, sub)
+    # un servidor web primero (es lo que mas se quiere "ver"); sin duplicados
+    seen, unique = set(), []
+    for c in sorted(out, key=lambda c: c["kind"] != "web"):
+        key = (tuple(c["command"]), c["cwd"])
+        if key not in seen:
+            seen.add(key)
+            unique.append(c)
+    return unique
+
+
 def current_branch(root: Path) -> str | None:
     """Rama actual del repo (None en detached HEAD, sin git o si git falla)."""
     try:
@@ -158,9 +269,14 @@ def detect(root: Path) -> dict:
     docs = {key: _first(root, cands) for key, cands in DOC_CANDIDATES.items()}
     if not docs["requirements"]:
         notes.append("Sin documento de requisitos: el contexto de los agentes sera solo el CR.")
+    runs = run_candidates(root)
+    if runs:
+        notes.append(f"Comando para ejecutar la app: {' '.join(runs[0]['command'])} "
+                     "(cambialo en Ejecutar si no es ese).")
     config = ProjectConfig.model_validate(
         {
             "name": found["name"] or root.name,
+            "run": {"command": runs[0]["command"], "cwd": runs[0]["cwd"]} if runs else {},
             "code": {"source": found["source"], "tests": tests, "language": found["language"]},
             "docs": docs,
             "verify": {"commands": found["commands"]},

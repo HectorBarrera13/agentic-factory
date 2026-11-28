@@ -19,7 +19,10 @@ const GATE_PHASE: Record<string, string> = {
   release: "release",
 };
 
-export const TERMINAL = ["READY FOR HUMAN MERGE", "NOT READY", "ESCALATED"];
+export const TERMINAL = ["READY FOR HUMAN MERGE", "NOT READY", "ESCALATED", "COMPLETED"];
+
+/** Final bueno: listo (READY) o ya integrado en la rama de origen (COMPLETED). */
+export const isSuccess = (status: string) => status === "READY FOR HUMAN MERGE" || status === "COMPLETED";
 
 export function currentPhaseId(state: RunState): string {
   if (state.awaiting_gate) return GATE_PHASE[state.awaiting_gate] ?? "intake";
@@ -30,7 +33,7 @@ export function currentPhaseId(state: RunState): string {
 export function stepStates(phases: Phase[], state: RunState): StepState[] {
   const current = phases.findIndex((p) => p.id === currentPhaseId(state));
   return phases.map((phase, i) => {
-    if (state.status === "READY FOR HUMAN MERGE") return "done";
+    if (isSuccess(state.status)) return "done";
     if (i < current) return "done";
     if (i > current) return "pending";
     if (state.status === "ESCALATED" || state.status === "NOT READY") return "failed";
@@ -42,7 +45,7 @@ export function stepStates(phases: Phase[], state: RunState): StepState[] {
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 
 export function statusTone(status: string, awaiting?: string): Tone {
-  if (status === "READY FOR HUMAN MERGE") return "success";
+  if (isSuccess(status)) return "success";
   if (status === "ESCALATED" || status === "NOT READY") return "danger";
   if (awaiting) return "warning";
   return "info";
@@ -60,6 +63,7 @@ export function statusShort(status: string, awaiting?: string): string {
     REVIEW_PENDING: "Review",
     EVIDENCE_PENDING: "Evidencia",
     "READY FOR HUMAN MERGE": "Listo",
+    COMPLETED: "Completado",
     "NOT READY": "No listo",
     ESCALATED: "Escalado",
   };
@@ -76,7 +80,8 @@ export function statusLabel(status: string, awaiting?: string): string {
     VERIFY_PENDING: "Verificación pendiente",
     REVIEW_PENDING: "Review pendiente",
     EVIDENCE_PENDING: "Evidencia pendiente",
-    "READY FOR HUMAN MERGE": "Listo para merge humano",
+    "READY FOR HUMAN MERGE": "Listo para completar",
+    COMPLETED: "Completado (integrado en su rama)",
     "NOT READY": "No listo",
     ESCALATED: "Escalado",
   };

@@ -42,6 +42,7 @@ def _isolated_user_home(request, tmp_path, monkeypatch):
 
     monkeypatch.setenv("FACTORY_HOME", str(tmp_path / "factory-home"))
     monkeypatch.setattr(credentials, "_applied", {})
+    monkeypatch.setattr(credentials, "_original", {})
     # apply_to_env escribe os.environ: registrar cada variable para restaurarla al terminar
     for keys, url_var in credentials.ENV_VARS.values():
         for var in (*keys, *([url_var] if url_var else [])):

@@ -42,7 +42,7 @@ export function TestResult({ test }: { test: ConnectionTest }) {
   );
 }
 
-const SOURCE_TEXT = { env: "desde variable de entorno", file: "guardada en tu equipo", none: "" };
+const SOURCE_TEXT = { env: "respaldo: variable de entorno", file: "guardada en tu equipo", none: "" };
 
 export function ProvidersPanel({
   providers,
@@ -76,7 +76,7 @@ export function ProvidersPanel({
                 onClick={() => setSelected(p.id)}
                 className={cn(
                   "flex items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-[background-color,transform] duration-150 active:scale-[0.98]",
-                  p.id === current.id ? "bg-accent font-medium" : "hover:bg-accent/60",
+                  p.id === current.id ? "bg-primary/10 font-medium text-primary" : "hover:bg-accent",
                 )}
               >
                 <span
@@ -123,7 +123,7 @@ function ProviderForm({
   const keyFromEnv = p.status.key_source === "env";
   const urlFromEnv = p.status.url_source === "env";
   const urlChanged = p.needs_url && url.trim() !== "" && url.trim() !== (p.status.url ?? "");
-  const canSave = (usesKey && !keyFromEnv && key.trim() !== "") || (urlChanged && !urlFromEnv);
+  const canSave = (usesKey && key.trim() !== "") || urlChanged;
 
   const run = async (kind: "save" | "test" | "delete") => {
     setBusy(kind);
@@ -166,7 +166,7 @@ function ProviderForm({
       {usesKey ? (
         <Field
           label={p.key_optional ? "API key (opcional)" : "API key"}
-          hint={keyFromEnv ? "Viene de una variable de entorno: cámbiala ahí." : undefined}
+          hint={keyFromEnv ? "Se usa la variable de entorno como respaldo; una clave guardada aquí tiene prioridad." : undefined}
         >
           <div className="flex items-center gap-2">
             <Input
@@ -174,7 +174,6 @@ function ProviderForm({
               autoComplete="off"
               spellCheck={false}
               aria-label={`API key de ${p.label}`}
-              disabled={keyFromEnv}
               placeholder={p.status.has_key ? `•••• ${p.status.last4 ?? ""}` : "Pega tu API key"}
               value={key}
               onChange={(e) => setKey(e.target.value)}
@@ -191,11 +190,10 @@ function ProviderForm({
       {p.needs_url ? (
         <Field
           label="URL del servidor"
-          hint={urlFromEnv ? "Viene de una variable de entorno: cámbiala ahí." : p.default_url ? `Por defecto ${p.default_url}` : "Ej.: http://localhost:1234"}
+          hint={urlFromEnv ? "Se usa la variable de entorno como respaldo; una URL guardada aquí tiene prioridad." : p.default_url ? `Por defecto ${p.default_url}` : "Ej.: http://localhost:1234"}
         >
           <Input
             aria-label={`URL de ${p.label}`}
-            disabled={urlFromEnv}
             placeholder={p.status.url ?? p.default_url ?? "http://localhost:1234"}
             value={url}
             onChange={(e) => setUrl(e.target.value)}

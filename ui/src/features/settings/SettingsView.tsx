@@ -33,7 +33,6 @@ import { useApp, useLoad } from "@/lib/app-state";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { RoleIcon } from "@/lib/roles";
 import { cn } from "@/lib/utils";
-import { EnvOverrideNote } from "@/features/factory/RunBoard";
 import { ModelPicker, resetModelCache } from "./ModelPicker";
 import { isConfigured, ProvidersPanel } from "./ProvidersPanel";
 import { TemperatureField } from "./TemperatureField";
@@ -75,10 +74,6 @@ export function SettingsView() {
   const [providersVersion, setProvidersVersion] = React.useState(0);
   const providers = useLoad(() => api.providers(), [providersVersion]);
   const probes = useLoad(() => api.probes(), [probeTick]);
-  const inUse = useLoad(
-    () => (saved ? api.modelsInUse() : Promise.resolve({ items: [] })),
-    [probeTick, JSON.stringify(saved?.agents)],
-  );
   const providerChanged = () => {
     resetModelCache();
     setProvidersVersion((v) => v + 1);
@@ -157,7 +152,6 @@ export function SettingsView() {
             {draft ? (
               <>
                 <TabsContent value="agents" className="space-y-4">
-                  <EnvOverrideNote items={inUse.data?.items ?? []} />
                   <AgentsPanel
                     draft={draft}
                     patch={patch}
@@ -540,7 +534,7 @@ function AgentsPanel({
       <Card>
         <CardHeader
           title="Proveedor y modelo por defecto"
-          description="Lo usan todos los agentes salvo que se cambie por rol. Configura las claves en la pestaña Proveedores. FACTORY_MODEL (entorno) solo cambia el modelo si el proveedor es Gemini."
+          description="Lo usan todos los agentes salvo que se cambie por rol. Configura las claves en la pestaña Proveedores."
         />
         <div className="space-y-3 p-4">
           {defaultInfo && !isConfigured(defaultInfo) ? (

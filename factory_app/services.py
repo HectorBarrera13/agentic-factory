@@ -2,7 +2,8 @@
 
 Cada funcion recibe un `Project`, valida igual que antes la CLI y lanza `FactoryError` con
 un mensaje para el humano. Las garantias no cambian: las decisiones solo se registran con
-el run detenido en ese gate, firmadas por un rol autorizado, y nunca hay merge.
+el run detenido en ese gate, firmadas por un rol autorizado, y el motor nunca hace merge:
+el unico merge es `complete_run`, una accion humana firmada sobre un run READY.
 """
 
 from __future__ import annotations
@@ -29,7 +30,8 @@ FINDING_REPORTS = ("08-review-report.md", HUMAN_FINDINGS, "09-security-report.md
 FIX_VERDICTS = ("ACCEPTED", "MODIFIED")  # los unicos que pueden autorizar un Coder Fix
 HUMAN_SEVERITIES = ("MUST FIX", "SHOULD FIX")  # findings que añade el Human Reviewer
 MAX_FINDING_TEXT = 2000
-TERMINAL = ("READY FOR HUMAN MERGE", "NOT READY", "ESCALATED")
+TERMINAL = ("READY FOR HUMAN MERGE", "NOT READY", "ESCALATED", "COMPLETED")
+COMPLETION_FILE = "16-completion.json"
 EXPORT_REQUIRED = (
     "00-change-request.md",
     "factory-run.json",
@@ -41,6 +43,7 @@ __all__ = [
     "FactoryError",
     "approve_gate",
     "archive_change_request",
+    "complete_run",
     "cr_lifecycle",
     "delete_change_request",
     "create_change_request",
@@ -169,7 +172,7 @@ def _finished(state: dict) -> bool:
     status = state.get("status")
     if status == "ESCALATED":
         return not state.get("awaiting_gate")
-    return status in ("READY FOR HUMAN MERGE", "NOT READY")
+    return status in ("READY FOR HUMAN MERGE", "NOT READY", "COMPLETED")
 
 
 def cr_lifecycle(project: Project, change_id: str, busy: bool = False) -> dict:
@@ -490,6 +493,58 @@ def retry_run(
         encoding="utf-8",
     )
     return new
+
+
+def complete_run(project: Project, change_id: str, recorded_by: str, busy: bool = False) -> dict:
+    """Completar: trae el trabajo de un run READY a la rama de la que partio (merge --no-ff),
+    quita su worktree y su rama. Firma un rol del gate release. Deja el run en COMPLETED
+    (distinto de READY: el trabajo ya esta en la rama real del humano)."""
+    from . import activity
+    from .context import use_project
+    from .orchestrator import Blocked, integrate_run_branch
+
+    cid = _cid(change_id)
+    if busy:
+        raise FactoryError("el run esta avanzando; espera a que se detenga", code="busy")
+    if not recorded_by.strip() or "TODO" in recorded_by:
+        raise FactoryError('Identifique al humano: "Nombre (Rol)"')
+    role = validate_role("release", recorded_by, project.config.gates.roles)
+    state = read_state(project, cid)
+    if state.get("status") != "READY FOR HUMAN MERGE":
+        raise FactoryError(
+            f"Solo se completa un run listo (READY FOR HUMAN MERGE); {cid} esta en "
+            f"{state.get('status')}", code="not_ready")
+    if not state.get("branch") or not state.get("base_commit"):
+        raise FactoryError(f"{cid} no tiene rama de run que integrar (proyecto sin git)")
+    target = state.get("source_branch") or project.config.git.base_branch
+    try:
+        title = next(
+            (line[2:].strip() for line in find_change_request(project, cid)
+             .read_text(encoding="utf-8").splitlines() if line.startswith("# ")), cid)
+    except FactoryError:
+        title = cid
+    message = f"Merge {state['branch']}: {title}\n\nCompletado por {recorded_by} (Factory Studio)."
+    try:
+        with use_project(project):
+            result = integrate_run_branch(cid, target, message)
+    except Blocked as exc:
+        raise FactoryError(str(exc), code="merge_blocked") from exc
+    run = project.run_dir(cid)
+    record = {
+        "change_id": cid,
+        "completed_at": _now(),
+        "completed_by": recorded_by,
+        "role": role,
+        "branch": state.get("branch"),
+        **result,
+    }
+    (run / COMPLETION_FILE).write_text(json.dumps(record, indent=2), encoding="utf-8")
+    state.update(status="COMPLETED", completion=record, worktree=None)
+    state.setdefault("transitions", []).append(
+        {"status": "COMPLETED", "at": record["completed_at"]})
+    _state_path(project, cid).write_text(json.dumps(state, indent=2), encoding="utf-8")
+    activity.emit("done", run, status="COMPLETED")
+    return record
 
 
 def list_runs(project: Project) -> list[dict]:

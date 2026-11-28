@@ -73,9 +73,6 @@ export interface ModelInUse {
   model: string;
   roles: string[];
   probe: ProbeResult | null;
-  /** FACTORY_MODEL del entorno reemplaza el modelo configurado (solo Gemini). */
-  env_override: boolean;
-  configured_model: string | null;
 }
 
 export interface Probes {
@@ -108,6 +105,8 @@ export interface ProjectConfig {
   };
   verify: { commands: VerifyCommand[]; timeout: number };
   git: { base_branch: string; branch_prefix: string };
+  /** Como se ejecuta la app (vista Ejecutar); command vacio = sin configurar. */
+  run: { command: string[] | string; cwd: string; url?: string | null };
   agents: {
     provider: ProviderId;
     model: string;
@@ -280,7 +279,11 @@ export interface RunState {
   security?: { status: string; high: number; medium: number };
   iterations?: number;
   branch?: string;
-  worktree?: string;
+  base_commit?: string;
+  /** Rama donde trabajaba el humano al crear el run: ahi vuelve el trabajo al completarlo. */
+  source_branch?: string;
+  worktree?: string | null;
+  completion?: Completion;
   /** Pausa humana: el run quedo en `status` (su ultimo checkpoint). */
   paused?: { at: string; status: string; reason: string; worktree_reset: boolean };
   /** Intento actual del CR (1 si nunca se reintento). */
@@ -290,6 +293,52 @@ export interface RunState {
   /** Respuestas del PO a pedidos de aclaracion (acumuladas, con tope por intento). */
   po_clarifications?: { n: number; gate: string; reason: string; by: string; at: string }[];
   [key: string]: unknown;
+}
+
+export interface Completion {
+  change_id: string;
+  completed_at: string;
+  completed_by: string;
+  branch?: string;
+  target_branch: string;
+  merge_commit: string;
+  worktree_removed: boolean;
+  branch_deleted: boolean;
+}
+
+export interface AppRunStatus {
+  target: string;
+  command: string;
+  cwd: string;
+  running: boolean;
+  pid: number;
+  exit_code: number | null;
+  stopped: boolean;
+  started_at: number;
+  ended_at: number | null;
+  urls: string[];
+  last_seq: number;
+}
+
+export interface AppRunTarget {
+  id: string;
+  label: string;
+  branch: string | null;
+  status: string | null;
+}
+
+export interface AppRunCandidate {
+  label: string;
+  command: string[];
+  cwd: string;
+  kind: "web" | "app";
+  detail?: string;
+}
+
+export interface AppRunOutput {
+  lines: { seq: number; text: string }[];
+  truncated: boolean;
+  status: AppRunStatus;
 }
 
 export interface PreviousAttempt {
@@ -503,6 +552,19 @@ export const api = {
       "GET",
       `/api/runs/${enc(id)}/diff/file?${q({ path })}`,
     ),
+  complete: (id: string, body: { profile_id: string; role: string }) =>
+    request<Completion>("POST", `/api/runs/${enc(id)}/complete`, body),
+  appRuns: () =>
+    request<{ items: AppRunStatus[]; config: ProjectConfig["run"]; targets: AppRunTarget[] }>("GET", "/api/app-run"),
+  appRunCandidates: (target: string) =>
+    request<{ items: AppRunCandidate[] }>("GET", `/api/app-run/candidates?${q({ target })}`),
+  appRunStart: (body: { target: string; command?: string[] | string; cwd?: string }) =>
+    request<AppRunStatus>("POST", "/api/app-run/start", body),
+  appRunStop: (target: string) => request<AppRunStatus>("POST", `/api/app-run/${enc(target)}/stop`),
+  appRunInput: (target: string, text: string) =>
+    request<AppRunStatus>("POST", `/api/app-run/${enc(target)}/input`, { text }),
+  appRunOutput: (target: string, after = 0) =>
+    request<AppRunOutput>("GET", `/api/app-run/${enc(target)}/output?${q({ after: String(after) })}`),
   cleanup: (id: string) => request<{ removed: boolean }>("POST", `/api/runs/${enc(id)}/cleanup`),
   exportEvidence: (id: string) =>
     request<{ files: string[]; dest: string }>("POST", `/api/runs/${enc(id)}/export`),

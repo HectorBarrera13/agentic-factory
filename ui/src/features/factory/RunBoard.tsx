@@ -6,6 +6,8 @@ import {
   FileCode2,
   FileText,
   FolderGit2,
+  GitMerge,
+  MonitorPlay,
   GitCompare,
   FlaskConical,
   Activity,
@@ -33,7 +35,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui";
-import { api, errorMessage, roleLabel, stopReason, type ModelInUse, type RunDetail } from "@/lib/api";
+import { api, errorMessage, stopReason, type ModelInUse, type RunDetail } from "@/lib/api";
 import { useApp, useLoad } from "@/lib/app-state";
 import { deriveFlow, useActivity } from "@/lib/activity";
 import { statusLabel, statusTone, TERMINAL } from "@/lib/phases";
@@ -47,6 +49,7 @@ import { ActivityLog } from "./ActivityLog";
 import { FlowDiagram } from "./FlowDiagram";
 import { NowStrip } from "./NowStrip";
 import { RetryDialog } from "./RetryDialog";
+import { CompleteDialog } from "./CompleteDialog";
 
 /** Terminados que admiten Reintentar (nuevo intento del CR editado). */
 const RETRYABLE = ["ESCALATED", "NOT READY"];
@@ -93,7 +96,7 @@ export function RunBoard({
   /** "Deshacer" del archivado */
   onRestore?: (id: string) => void;
 }) {
-  const { meta, tick, probeTick, signer, notify, openFile, session } = useApp();
+  const { meta, tick, probeTick, signer, notify, openFile, openAppRun, session } = useApp();
   const run = useLoad(() => api.run(changeId), [changeId, tick]);
   // que se puede hacer con el CR (editar antes del intake, archivar/eliminar al terminar)
   const life = useLoad(() => api.cr(changeId), [changeId, tick, run.data?.state.status, run.data?.busy]);
@@ -113,6 +116,7 @@ export function RunBoard({
   const [artifact, setArtifact] = React.useState<string | null>(null);
   const [starting, setStarting] = React.useState(false);
   const [retrying, setRetrying] = React.useState(false);
+  const [completing, setCompleting] = React.useState(false);
   const events = useActivity(changeId, tick, run.data?.state.attempt ?? 1);
 
   if (run.error && !run.data) {
@@ -207,6 +211,11 @@ export function RunBoard({
               }}
             />
           ) : null}
+          {st.status === "READY FOR HUMAN MERGE" && !d.busy && st.base_commit ? (
+            <Button size="sm" onClick={() => setCompleting(true)} title="Trae el trabajo a tu rama y limpia el worktree">
+              <GitMerge /> Completar
+            </Button>
+          ) : null}
           {retryable ? (
             <Button variant="outline" size="sm" onClick={() => setRetrying(true)} title="Editar el CR y correr un intento nuevo (el actual se archiva)">
               <RotateCcw /> Reintentar
@@ -275,9 +284,13 @@ export function RunBoard({
           />
 
           {!terminal && notOk.length ? <ModelWarning items={notOk} /> : null}
-          {!terminal ? <EnvOverrideNote items={models} /> : null}
 
-          <RunAlerts detail={d} clarificationCap={session?.project?.config.limits?.clarification_rounds ?? 3} />
+          <RunAlerts
+            detail={d}
+            clarificationCap={session?.project?.config.limits?.clarification_rounds ?? 3}
+            onComplete={() => setCompleting(true)}
+            onTry={() => openAppRun(changeId)}
+          />
 
           {d.gate ? (
             <GateCard
@@ -354,12 +367,23 @@ export function RunBoard({
           </Card>
         </div>
       </div>
+      <CompleteDialog open={completing} onOpenChange={setCompleting} state={st} onCompleted={run.reload} />
       <RetryDialog open={retrying} onOpenChange={setRetrying} state={st} release={d.release} onRetried={run.reload} />
     </div>
   );
 }
 
-function RunAlerts({ detail, clarificationCap }: { detail: RunDetail; clarificationCap: number }) {
+function RunAlerts({
+  detail,
+  clarificationCap,
+  onComplete,
+  onTry,
+}: {
+  detail: RunDetail;
+  clarificationCap: number;
+  onComplete: () => void;
+  onTry: () => void;
+}) {
   const st = detail.state;
   const o = detail.outcome;
   const alerts: React.ReactNode[] = [];
@@ -383,11 +407,49 @@ function RunAlerts({ detail, clarificationCap }: { detail: RunDetail; clarificat
     );
   } else if (st.status === "READY FOR HUMAN MERGE") {
     alerts.push(
-      <Callout key="ready" tone="success" title="Listo para merge humano">
+      <Callout key="ready" tone="success" title="Listo para completar">
         {detail.release?.reason ? <p className="break-words">{stopReason(st, detail.release)}</p> : null}
         <p className={detail.release?.reason ? "mt-1" : undefined}>
-          La fábrica nunca hace merge: revisa la rama <span className="font-mono">{st.branch}</span> y haz el merge tú.
+          El trabajo aceptado está en <span className="font-mono">{st.branch}</span> (worktree del run). Pruébalo y, cuando
+          estés conforme, Completar lo trae a <span className="font-mono">{st.source_branch ?? "tu rama"}</span> y limpia el
+          worktree. La fábrica nunca hace ese merge sola.
         </p>
+        {st.base_commit && !detail.busy ? (
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="xs" onClick={onComplete}>
+              <GitMerge /> Completar
+            </Button>
+            {detail.worktree ? (
+              <Button size="xs" variant="outline" onClick={onTry}>
+                <MonitorPlay /> Probar en Ejecutar
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </Callout>,
+    );
+  } else if (st.status === "COMPLETED") {
+    const c = st.completion;
+    alerts.push(
+      <Callout key="completed" tone="success" icon={<GitMerge />} title="Completado">
+        {c ? (
+          <p>
+            {c.merge_commit ? (
+              <>
+                Integrado en <span className="font-mono">{c.target_branch}</span> con el merge{" "}
+                <span className="font-mono">{c.merge_commit.slice(0, 7)}</span> por {c.completed_by}.
+              </>
+            ) : (
+              <>
+                Sin cambios nuevos que integrar en <span className="font-mono">{c.target_branch}</span>; completado por{" "}
+                {c.completed_by}.
+              </>
+            )}
+            {c.branch_deleted ? " Worktree y rama del run eliminados." : " El worktree se quitó; la rama del run se conservó."}
+          </p>
+        ) : (
+          <p>El trabajo ya está en tu rama.</p>
+        )}
       </Callout>,
     );
   }
@@ -460,19 +522,6 @@ function ModelWarning({ items }: { items: ModelInUse[] }) {
   );
 }
 
-/** FACTORY_MODEL del entorno gana sobre lo elegido en Ajustes: que no sea silencioso. */
-export function EnvOverrideNote({ items }: { items: ModelInUse[] }) {
-  const hit = items.find((m) => m.env_override);
-  if (!hit) return null;
-  return (
-    <Callout tone="warning" icon={<AlertTriangle />} title="FACTORY_MODEL del entorno reemplaza el modelo">
-      Se usará <span className="font-mono">{hit.model}</span> en lugar de{" "}
-      <span className="font-mono">{hit.configured_model}</span> ({hit.roles.map(roleLabel).join(", ")}). Quita{" "}
-      <span className="font-mono">FACTORY_MODEL</span> del entorno o del <span className="font-mono">.env</span> y reinicia Studio para usar el de Ajustes.
-    </Callout>
-  );
-}
-
 function TerminalActions({
   detail,
   archivable,
@@ -490,7 +539,7 @@ function TerminalActions({
   onRemoved?: () => void;
   onRestore?: (id: string) => void;
 }) {
-  const { notify } = useApp();
+  const { notify, openAppRun } = useApp();
   const sign = useSignature();
   const [busy, setBusy] = React.useState<string | null>(null);
   const [deleting, setDeleting] = React.useState(false);
@@ -549,6 +598,11 @@ function TerminalActions({
         items={[
           ...(detail.worktree
             ? [
+                {
+                  label: "Probar en Ejecutar",
+                  icon: <MonitorPlay />,
+                  onSelect: () => openAppRun(id),
+                },
                 {
                   label: "Quitar worktree",
                   icon: <Trash2 />,
