@@ -17,6 +17,7 @@ Configuracion comun:
 from google.adk.agents.llm_agent import LlmAgent
 from google.genai import types
 
+from . import loop_guard
 from .audit import record_tool_call, record_tool_error, record_tool_start
 from .context import project
 from .models import build_llm
@@ -88,8 +89,9 @@ def _agent(name: str, description: str, instruction: str, tools: list, output_ke
         output_key=output_key,
         generate_content_config=config,
         # Auditoria: cada llamada a tool queda en runs/<CR>/tool-calls.jsonl.
-        before_tool_callback=record_tool_start,
-        after_tool_callback=record_tool_call,
+        # loop_guard: la misma llamada repetida sin escribir nada -> pregunta, luego corte.
+        before_tool_callback=[record_tool_start, loop_guard.before_tool],
+        after_tool_callback=[record_tool_call, loop_guard.after_tool],
         on_tool_error_callback=record_tool_error,
     )
 

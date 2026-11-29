@@ -581,18 +581,27 @@ def report_finding_ids(run: Path) -> set[str]:
 
 
 def previously_fixed(run: Path) -> set[str]:
-    """Findings ACEPTADOS/MODIFICADOS en una ronda anterior (archivada): los que ya pasaron
-    por un Coder Fix y en el re-review se pueden marcar RESOLVED."""
+    """Findings que una ronda anterior MANDO a un Coder Fix (ACCEPTED/MODIFIED bloqueantes:
+    MUST FIX/HIGH o marcados "corregir en este ciclo"): los unicos que en el re-review se
+    pueden marcar RESOLVED. Un aceptado no bloqueante nunca paso por el fix.
+
+    Fuente: `fixed_findings` del estado; los runs anteriores a ese campo usan los eventos
+    `fix_round` de review de activity.jsonl."""
+    try:
+        state = json.loads((run / "factory-state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    if "fixed_findings" in state:
+        return set(state["fixed_findings"] or [])
     ids: set[str] = set()
-    for path in run.glob("human-findings-decisions-round*.json"):
+    log = run / "activity.jsonl"
+    for line in (log.read_text(encoding="utf-8").splitlines() if log.is_file() else []):
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            event = json.loads(line)
+        except ValueError:
             continue
-        ids |= {
-            d["finding_id"] for d in data.get("decisions", [])
-            if d.get("decision") in FIX_VERDICTS
-        }
+        if event.get("kind") == "fix_round" and event.get("fix") == "review":
+            ids |= set(event.get("findings") or [])
     return ids
 
 
@@ -672,7 +681,12 @@ def _added_findings(run: Path, added: list[dict], recorded_by: str) -> tuple[lis
     """Findings del Human Reviewer -> filas HR-NN (mismo formato que el Reviewer IA) y su
     decision ACCEPTED. Valida todo antes de escribir nada."""
     path = run / HUMAN_FINDINGS
-    taken = [int(n) for n in re.findall(r"\bHR-(\d{2,})\b", _read_text(path))]
+    # las rondas con fix archivan el archivo (08b-...-roundN.md): la numeracion sigue
+    # despues de los HR de todas las rondas, nunca reutiliza un id ya decidido.
+    sources = [path, *run.glob(f"{path.stem}-round*{path.suffix}")]
+    taken = [
+        int(n) for p in sources for n in re.findall(r"\bHR-(\d{2,})\b", _read_text(p))
+    ]
     rows, decisions = [], []
     for i, item in enumerate(added, start=(max(taken) if taken else 0) + 1):
         severity = str(item.get("severity") or "").strip().upper()
@@ -688,8 +702,9 @@ def _added_findings(run: Path, added: list[dict], recorded_by: str) -> tuple[lis
         fid = f"HR-{i:02d}"
         text = f"{title}: {detail}" if detail else title
         rows.append(f"{fid} | {severity} | {ac} | - | {text} (por {recorded_by})")
-        decisions.append({"finding_id": fid, "decision": "ACCEPTED",
-                          "reason": "añadido por el Human Reviewer",
+        # sin motivo por defecto: la nota que recibe el Coder es solo lo que el humano
+        # escriba (la autoria ya va en la fila: "(por <quien>)")
+        decisions.append({"finding_id": fid, "decision": "ACCEPTED", "reason": "",
                           "blocking": bool(item.get("blocking"))})
     return rows, decisions
 

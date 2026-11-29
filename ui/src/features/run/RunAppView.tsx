@@ -115,7 +115,7 @@ export function RunAppView() {
                 onClick={() => setAppTarget(t.id === BASE ? null : t.id)}
                 className={cn(
                   "flex w-full min-w-0 flex-col gap-0.5 rounded-md px-2.5 py-2 text-left transition-colors duration-150 hover:bg-accent",
-                  selected && "bg-primary/10 text-foreground ring-1 ring-primary/40 hover:bg-primary/15",
+                  selected && "bg-selected text-foreground ring-1 ring-selected-ring hover:bg-selected",
                 )}
               >
                 <span className="flex min-w-0 items-center gap-2 text-xs font-semibold">

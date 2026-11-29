@@ -9,6 +9,9 @@
 | `factory_app/agent.py` | ADK root agent |
 | `factory_app/agents.py` | Specialized agents |
 | `factory_app/tools.py` | Bounded tools |
+| `factory_app/cli_llm.py` | ADK model adapter over `claude -p` (subscription, no API key; prototype) |
+| `factory_app/cli_sessions.py` | One `claude` CLI session per (CR, role): `runs/<CR>/cli-sessions.json` |
+| `factory_app/loop_guard.py` | Loop guard per ADK phase: the same tool call repeated without writing gets a question (8th), then stops the phase (12th) |
 | `factory_app/prompts.py` | Agent prompts |
 | `factory_app/contracts.py` | Structured agent contracts (role/allow/deny/output/stop/escalation) |
 | `factory_app/orchestrator.py` | Gates, state machine, evidence, traceability |

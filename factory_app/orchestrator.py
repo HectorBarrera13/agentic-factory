@@ -99,6 +99,10 @@ def final_text(parts) -> str:
     return "".join(p.text for p in parts if getattr(p, "text", None) and not p.thought)
 
 
+# Fases cuyo avance depende de la linea RECOMMENDATION (las demas no la escriben).
+RECOMMENDATION_PHASES = frozenset({"intake", "plan"})
+
+
 def parse_recommendation(report: str) -> str:
     """Lee SOLO la linea `RECOMMENDATION: ...` (la ultima si hay varias).
     Devuelve PROCEED | HUMAN_CLARIFICATION_REQUIRED | EMPTY | MISSING: menciones sueltas
@@ -304,7 +308,7 @@ class ADKExecutor(AgentExecutor):
         from google.genai import types
 
         from . import agents as A
-        from . import request_retry
+        from . import cli_sessions, loop_guard, request_retry
         from .tools import phase_reads, phase_writes, select_context
 
         # Instancia NUEVA por fase: sin padre, sin estado compartido con otras fases.
@@ -363,7 +367,10 @@ class ADKExecutor(AgentExecutor):
             try:
                 # sesion de modelo nueva: no conoce ningun archivo aun; si la fase falla,
                 # lo que escribio se deshace (el worktree vuelve a su punto de control)
-                with phase_reads(), phase_writes():
+                # claude_cli: la fase habla en la sesion del CLI de su rol en este CR
+                with phase_reads(), phase_writes(), loop_guard.phase(), cli_sessions.bound(
+                    project().run_dir(context["change_id"]), A.ROLE_OF[agent.name]
+                ):
                     return asyncio.run(_guarded())
             finally:
                 self._request_retries += counter[0]
@@ -531,9 +538,12 @@ class _Tracked(AgentExecutor):
     def run_agent(self, phase: str, context: dict) -> dict:
         who = self._who(phase)
         out, ms = self._timed(phase, who, lambda: self.inner.run_agent(phase, context))
+        # solo intake y plan deciden por su linea RECOMMENDATION; en las demas fases un
+        # "MISSING" parecia una falta cuando la fase no la usa
+        uses_reco = phase in RECOMMENDATION_PHASES and isinstance(out, dict)
         activity.emit(
             "phase_end", self.run_dir, phase=phase, **who, duration_ms=ms,
-            recommendation=out.get("recommendation") if isinstance(out, dict) else None,
+            recommendation=out.get("recommendation") if uses_reco else None,
         )
         return out
 
@@ -782,6 +792,50 @@ def _archive(run_dir: Path, name: str, round_no: int) -> None:
     if src.is_file():
         stem, dot, ext = name.rpartition(".")
         src.rename(run_dir / f"{stem}-round{round_no}{dot}{ext}")
+
+
+# Decisiones que cierran un finding del Human Reviewer: no pasan a la ronda siguiente.
+CLOSED_VERDICTS = frozenset({"RESOLVED", "REJECTED"})
+_HR_ROW_RE = re.compile(r"^(HR-\d{2,}) \|")
+
+
+def _latest_findings_decisions(run_dir: Path) -> dict[str, str]:
+    """finding id -> decision de la ronda archivada mas reciente."""
+    def round_of(path: Path) -> int:
+        m = re.search(r"-round(\d+)\.json$", path.name)
+        return int(m.group(1)) if m else -1
+
+    paths = sorted(run_dir.glob("human-findings-decisions-round*.json"), key=round_of)
+    if not paths:
+        return {}
+    try:
+        data = json.loads(paths[-1].read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {d["finding_id"]: d.get("decision") for d in data.get("decisions", [])}
+
+
+def _carry_human_findings(run_dir: Path, change_id: str, round_no: int) -> None:
+    """Los HR sin cerrar (DEFERRED, ACCEPTED, MODIFIED) siguen en el 08b de la ronda nueva:
+    asi se pueden clasificar aunque el Reviewer no los vuelva a mencionar. Los RESOLVED y
+    REJECTED quedan solo en el archivo de su ronda."""
+    stem, _, ext = HUMAN_FINDINGS.rpartition(".")
+    archived = run_dir / f"{stem}-round{round_no}.{ext}"
+    if not archived.is_file():
+        return
+    decided = _latest_findings_decisions(run_dir)
+    rows = [
+        line for line in archived.read_text(encoding="utf-8").splitlines()
+        if (m := _HR_ROW_RE.match(line)) and decided.get(m.group(1)) not in CLOSED_VERDICTS
+    ]
+    if rows:
+        (run_dir / HUMAN_FINDINGS).write_text(
+            f"# Findings del Human Reviewer — {change_id}\n\n"
+            "Formato del Reviewer: id | severidad | AC | archivo | evidencia.\n\n"
+            "Pendientes de rondas anteriores (sin RESOLVED/REJECTED):\n\n"
+            + "\n".join(rows) + "\n",
+            encoding="utf-8",
+        )
 
 
 def _try_resume_escalation(run_dir: Path, state: dict) -> dict | None:
@@ -1385,6 +1439,7 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
                 _archive(run_dir, "08-review-report.md", n)
                 _archive(run_dir, "09-security-report.md", n)
                 _archive(run_dir, HUMAN_FINDINGS, n)
+                _carry_human_findings(run_dir, change_id, n)
             (run_dir / "08-review-report.md").write_text(review["report"], encoding="utf-8")
             from .scanners import run_security_scans
 
@@ -1489,6 +1544,8 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
                 fix_reason=reason,
                 fix_details=details[:8000],
                 last_fix_reason=reason,
+                # los que pasaron por un Coder Fix: los unicos que luego pueden ser RESOLVED
+                fixed_findings=sorted(set(state.get("fixed_findings") or []) | set(blocking)),
             )
             return _advance(change_id, executor)
         _update_state(run_dir, status="EVIDENCE_PENDING")
@@ -1615,11 +1672,13 @@ def _kind(result: dict) -> str:
 
 # Resumen final de `node --test`: "ℹ tests 21" (reporter spec) o "# tests 21" (TAP).
 _NODE_TEST_RE = re.compile(r"^[ \t]*(?:ℹ|#)[ \t]+(tests|fail)[ \t]+(\d+)[ \t]*$", re.M)
+# Secuencias de color/estilo ANSI (CSI): node colorea el resumen si detecta TTY/FORCE_COLOR.
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 
 def node_test_counts(stdout: str) -> tuple[int, int] | None:
     """(tests, fallidos) del resumen de `node --test`; None si la salida no lo trae."""
-    found = {k: int(n) for k, n in _NODE_TEST_RE.findall(stdout)}
+    found = {k: int(n) for k, n in _NODE_TEST_RE.findall(_ANSI_RE.sub("", stdout))}
     if "tests" not in found:
         return None
     return found["tests"], found.get("fail", 0)
@@ -1682,6 +1741,8 @@ HUMAN_FINDINGS = "08b-human-review-findings.md"
 # Una fila de finding empieza por su id: "RF-01 | ...", "| RF-01 | ...", "### SEC-01",
 # "- **HR-01**".
 _ROW_RE = re.compile(r"^\s*(?:[|>*-]|#+)?\s*\**\s*((?:RF|HR|SEC(?:-SCAN)?)-\d{2,})\b")
+# Fila de tabla: el id seguido de "|" ("RF-01 | MUST FIX | ..." o "| RF-01 | ...").
+_PIPE_ROW_RE = re.compile(r"^\s*\|?\s*\**\s*(?:RF|HR|SEC(?:-SCAN)?)-\d{2,}\b\**\s*\|")
 # Fin de segmento: encabezado, linea resumen ("MUST FIX: 1", "HIGH: 0") o bloque de codigo.
 _SEGMENT_END_RE = re.compile(
     r"^\s*(?:#|```|(?:MUST FIX|SHOULD FIX|OPTIONAL|CRITICAL|HIGH|MEDIUM|LOW)\s*:\s*\d)", re.I
@@ -1694,10 +1755,17 @@ def finding_segments(text: str) -> dict[str, str]:
     finding, encabezado, linea resumen o bloque de codigo. Nunca cruza a otro reporte."""
     lines = text.splitlines()
     rows: dict[str, int] = {}
+    rank: dict[str, int] = {}
     mentions: dict[str, int] = {}
     for n, line in enumerate(lines):
-        if (m := _ROW_RE.match(line)) and m.group(1) not in rows:
-            rows[m.group(1)] = n
+        if m := _ROW_RE.match(line):
+            fid = m.group(1)
+            # Varias lineas pueden empezar por el id (p.ej. "- RF-02 NO RESUELTO." en prosa y
+            # despues "RF-02 | SHOULD FIX | ..."): gana la fila de tabla, luego la que nombra
+            # una severidad; a igualdad, la primera.
+            score = 2 if _PIPE_ROW_RE.match(line) else 1 if SEVERITY_RE.search(line) else 0
+            if fid not in rows or score > rank[fid]:
+                rows[fid], rank[fid] = n, score
         for fid in FINDING_ID_RE.findall(line):
             mentions.setdefault(fid, n)
     out: dict[str, str] = {}
@@ -1727,15 +1795,46 @@ def report_segments(run_dir: Path) -> dict[str, str]:
     return out
 
 
-def finding_severities(run_dir: Path) -> dict[str, str]:
-    """Severidad de cada finding segun los reportes de la ronda actual (su fila primero; si
-    no, dentro de su extracto). Sin severidad detectable => no se incluye."""
+def _row_severities(text: str) -> dict[str, str]:
+    """Severidad de los findings que tienen fila PROPIA en el reporte (la linea que empieza
+    por su id y nombra una severidad). Las meras menciones en prosa no cuentan."""
     out: dict[str, str] = {}
+    for fid, segment in finding_segments(text).items():
+        first = segment.split("\n", 1)[0]
+        row = _ROW_RE.match(first)
+        if row and row.group(1) == fid and (m := SEVERITY_RE.search(first)):
+            out[fid] = m.group(0).upper()
+    return out
+
+
+def _archived_reports(run_dir: Path) -> list[str]:
+    """Reportes con findings de rondas anteriores (`<reporte>-roundN.md`), la mas reciente
+    primero."""
+    def round_of(path: Path) -> int:
+        m = re.search(r"-round(\d+)\.md$", path.name)
+        return int(m.group(1)) if m else -1
+
+    paths = [
+        p for name in FINDING_REPORTS
+        for p in run_dir.glob(f"{name.rpartition('.')[0]}-round*.md")
+    ]
+    return [_read(p) for p in sorted(paths, key=round_of, reverse=True)]
+
+
+def finding_severities(run_dir: Path) -> dict[str, str]:
+    """Severidad de cada finding: su fila en los reportes de la ronda actual; si en esta
+    ronda solo se lo menciona en prosa (p.ej. el re-review comenta un finding de la ronda
+    anterior), su fila en la ronda archivada mas reciente; si no, la primera severidad de su
+    extracto actual. Sin severidad detectable => no se incluye."""
+    out: dict[str, str] = {}
+    for text in finding_reports(run_dir) + _archived_reports(run_dir):
+        for fid, severity in _row_severities(text).items():
+            out.setdefault(fid, severity)
     for fid, segment in report_segments(run_dir).items():
         first = segment.split("\n", 1)[0]
         m = SEVERITY_RE.search(first) or SEVERITY_RE.search(segment)
         if m:
-            out[fid] = m.group(0).upper()
+            out.setdefault(fid, m.group(0).upper())
     return out
 
 

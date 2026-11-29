@@ -1,9 +1,12 @@
 // Componentes base al estilo shadcn/ui (Radix + Tailwind + cva), escritos en el repo.
+import * as ContextMenuPrimitive from "@radix-ui/react-context-menu";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import * as DropdownPrimitive from "@radix-ui/react-dropdown-menu";
+import * as SelectPrimitive from "@radix-ui/react-select";
 import { Slot } from "@radix-ui/react-slot";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { cva, type VariantProps } from "class-variance-authority";
-import { Loader2, MoreHorizontal, X } from "lucide-react";
+import { Check, ChevronDown, Loader2, MoreHorizontal, X } from "lucide-react";
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
@@ -387,82 +390,137 @@ export interface MenuItem {
   hint?: string;
 }
 
-/** Menu de acciones secundarias (⋯): teclado (flechas, Esc) y cierre al hacer click fuera. */
-export function Menu({ label, items, className }: { label: string; items: MenuItem[]; className?: string }) {
-  const [open, setOpen] = React.useState(false);
-  const box = React.useRef<HTMLDivElement>(null);
-  const button = React.useRef<HTMLButtonElement>(null);
-  const id = React.useId();
+// Los menus van en un portal (encima de todo): las tarjetas animadas crean su propio
+// stacking context y un panel absoluto dentro de una quedaba debajo de la siguiente.
+const menuPanel =
+  "anim-menu z-50 min-w-52 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl";
+const menuItem =
+  "flex w-full cursor-default select-none items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs outline-none transition-colors data-[highlighted]:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-3.5";
+const menuDanger = "text-danger data-[highlighted]:bg-danger/10";
 
-  React.useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    box.current?.querySelector<HTMLButtonElement>("[role=menuitem]:not([disabled])")?.focus();
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
-
-  const onKey = (e: React.KeyboardEvent) => {
-    const all = [...(box.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not([disabled])") ?? [])];
-    const i = all.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === "Escape") {
-      setOpen(false);
-      button.current?.focus();
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      const next = e.key === "ArrowDown" ? (i + 1) % all.length : (i - 1 + all.length) % all.length;
-      all[next]?.focus();
-    }
-  };
-
+function MenuItems({ items, Item }: { items: MenuItem[]; Item: typeof DropdownPrimitive.Item | typeof ContextMenuPrimitive.Item }) {
   return (
-    <div ref={box} className={cn("relative", className)} onKeyDown={onKey}>
-      <Button
-        ref={button}
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        title={label}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <MoreHorizontal />
-      </Button>
-      {open ? (
-        <div
-          id={id}
-          role="menu"
-          aria-label={label}
-          className="anim-menu absolute right-0 top-full z-30 mt-1 min-w-52 rounded-lg border border-border bg-popover p-1 shadow-xl"
+    <>
+      {items.map((it) => (
+        <Item
+          key={it.label}
+          disabled={it.disabled}
+          title={it.hint}
+          onSelect={() => it.onSelect()}
+          className={cn(menuItem, it.danger && menuDanger)}
         >
-          {items.map((it) => (
-            <button
-              key={it.label}
-              type="button"
-              role="menuitem"
-              disabled={it.disabled}
-              title={it.hint}
-              onClick={() => {
-                setOpen(false);
-                it.onSelect();
-              }}
-              className={cn(
-                "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-accent focus:bg-accent focus:outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5",
-                it.danger && "text-danger hover:bg-danger/10 focus:bg-danger/10",
-              )}
-            >
-              {it.icon}
-              <span className="min-w-0 flex-1 truncate">{it.label}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
+          {it.icon}
+          <span className="min-w-0 flex-1 truncate">{it.label}</span>
+        </Item>
+      ))}
+    </>
+  );
+}
+
+/** Menu de acciones secundarias (⋯): teclado (flechas, Esc), foco y cierre al hacer click fuera. */
+export function Menu({ label, items, className }: { label: string; items: MenuItem[]; className?: string }) {
+  return (
+    <div className={cn("relative", className)}>
+      <DropdownPrimitive.Root modal={false}>
+        <DropdownPrimitive.Trigger asChild>
+          <Button type="button" variant="ghost" size="icon" aria-label={label} title={label}>
+            <MoreHorizontal />
+          </Button>
+        </DropdownPrimitive.Trigger>
+        <DropdownPrimitive.Portal>
+          <DropdownPrimitive.Content align="end" sideOffset={4} aria-label={label} className={menuPanel}>
+            <MenuItems items={items} Item={DropdownPrimitive.Item} />
+          </DropdownPrimitive.Content>
+        </DropdownPrimitive.Portal>
+      </DropdownPrimitive.Root>
     </div>
+  );
+}
+
+/** Las mismas acciones de un `Menu`, abiertas con click derecho sobre `children`. */
+export function ContextMenu({ label, items, children }: { label: string; items: MenuItem[]; children: React.ReactNode }) {
+  return (
+    <ContextMenuPrimitive.Root modal={false}>
+      <ContextMenuPrimitive.Trigger asChild>{children}</ContextMenuPrimitive.Trigger>
+      <ContextMenuPrimitive.Portal>
+        <ContextMenuPrimitive.Content aria-label={label} className={cn(menuPanel, "[transform-origin:top_left]")}>
+          <MenuItems items={items} Item={ContextMenuPrimitive.Item} />
+        </ContextMenuPrimitive.Content>
+      </ContextMenuPrimitive.Portal>
+    </ContextMenuPrimitive.Root>
+  );
+}
+
+// ------------------------------------------------------------------ RichSelect
+export interface RichOption {
+  value: string;
+  label: string;
+  icon?: React.ReactNode;
+  /** texto tenue a la derecha (p. ej. "sin configurar") */
+  note?: string;
+  disabled?: boolean;
+}
+
+/** Select con iconos en cada opcion (el <select> nativo no puede mostrarlos). */
+export function RichSelect({
+  label,
+  value,
+  onChange,
+  options,
+  className,
+  muted,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: RichOption[];
+  className?: string;
+  /** valor heredado: se muestra tenue */
+  muted?: boolean;
+}) {
+  const current = options.find((o) => o.value === value);
+  return (
+    <SelectPrimitive.Root value={value} onValueChange={onChange}>
+      <SelectPrimitive.Trigger
+        aria-label={label}
+        title={current ? current.label + (current.note ? ` (${current.note})` : "") : undefined}
+        className={cn(field, "flex h-9 cursor-pointer items-center gap-2 text-left data-[placeholder]:text-muted-foreground", className)}
+      >
+        <span className={cn("flex min-w-0 flex-1 items-center gap-2", muted && "text-muted-foreground")}>
+          {current?.icon}
+          <span className="min-w-0 truncate">{current?.label ?? ""}</span>
+          {current?.note ? <span className="shrink-0 text-xs text-muted-foreground">· {current.note}</span> : null}
+        </span>
+        <SelectPrimitive.Icon asChild>
+          <ChevronDown className="size-4 shrink-0 opacity-60" />
+        </SelectPrimitive.Icon>
+      </SelectPrimitive.Trigger>
+      <SelectPrimitive.Portal>
+        <SelectPrimitive.Content
+          position="popper"
+          sideOffset={4}
+          className="anim-menu z-50 max-h-[var(--radix-select-content-available-height)] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl [transform-origin:top_left]"
+        >
+          <SelectPrimitive.Viewport>
+            {options.map((o) => (
+              <SelectPrimitive.Item
+                key={o.value}
+                value={o.value}
+                disabled={o.disabled}
+                className="relative flex cursor-default select-none items-center gap-2 rounded-md py-1.5 pr-8 pl-2.5 text-sm outline-none data-[highlighted]:bg-accent data-[state=checked]:font-medium data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
+              >
+                {o.icon}
+                <SelectPrimitive.ItemText>{o.label}</SelectPrimitive.ItemText>
+                {o.note ? <span className="text-xs text-muted-foreground">· {o.note}</span> : null}
+                <SelectPrimitive.ItemIndicator className="absolute right-2.5">
+                  <Check className="size-3.5 text-primary" />
+                </SelectPrimitive.ItemIndicator>
+              </SelectPrimitive.Item>
+            ))}
+          </SelectPrimitive.Viewport>
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
   );
 }
 

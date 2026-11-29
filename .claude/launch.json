@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "factory-studio",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "python", "-m", "factory_ui", "--no-browser", "--port", "8765"],
+      "port": 8765,
+      "env": { "PYTHONUNBUFFERED": "1" }
+    }
+  ]
+}

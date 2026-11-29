@@ -126,9 +126,18 @@ NODE_SPEC = (
     "\u2139 tests 21\n\u2139 suites 8\n\u2139 pass 20\n\u2139 fail 1\n"
 )
 NODE_TAP = "TAP version 13\nok 1 - sala\n1..3\n# tests 3\n# pass 3\n# fail 0\n"
+# Reporter spec con color (asi lo emite node cuando hay FORCE_COLOR / TTY): salida real de
+# `npm test` en CR-07 de ada-07, recortada.
+NODE_SPEC_COLOR = (
+    "▶ Domain Model\n  \x1b[32m✔ should create a note \x1b[90m(6.19ms)\x1b[39m\x1b[39m\n"
+    "\x1b[34mℹ tests 14\x1b[39m\n\x1b[34mℹ suites 4\x1b[39m\n"
+    "\x1b[34mℹ pass 14\x1b[39m\n\x1b[34mℹ fail 0\x1b[39m\n"
+    "\x1b[34mℹ duration_ms 128.4545\x1b[39m\n"
+)
 
 
-@pytest.mark.parametrize(("stdout", "expected"), [(NODE_SPEC, (21, 1)), (NODE_TAP, (3, 0))])
+@pytest.mark.parametrize(("stdout", "expected"), [
+    (NODE_SPEC, (21, 1)), (NODE_TAP, (3, 0)), (NODE_SPEC_COLOR, (14, 0))])
 def test_node_test_summary_is_counted_for_exit_code_commands(stdout, expected):
     v = {"ok": False, "results": [
         {"command": "node --test tests/*.test.mjs", "kind": "exit_code", "stdout": stdout,
@@ -357,6 +366,9 @@ def test_old_configs_default_to_gemini_and_roles_can_switch_provider():
         {"model": " "},
         {"roles": {"coder": {"provider": "openai"}}},  # otro proveedor sin modelo
         {"roles": {"coder": {"model": "bad name"}}},
+        {"provider": "gemini", "access": "cli"},  # gemini solo tiene API
+        {"roles": {"coder": {"provider": "openai", "access": "cli", "model": "gpt-4.1"}}},
+        {"provider": "anthropic", "roles": {"coder": {"access": "cli"}}},  # acceso sin modelo
     ],
 )
 def test_invalid_provider_settings_are_rejected(agents):
@@ -373,3 +385,41 @@ def test_toml_roundtrip_keeps_providers(tmp_path):
     again = load_project(tmp_path).config.agents
     assert again.provider_model_for("reviewer") == ("anthropic", "claude-x")
     assert again.provider_model_for("coder") == ("ollama", "llama3.2:3b")
+
+
+# ---------------------------------------------------------------- acceso API / CLI
+def test_old_claude_cli_provider_reads_as_anthropic_by_cli(tmp_path):
+    cfg = ProjectConfig.model_validate({"agents": {
+        "provider": "claude_cli", "model": "haiku",
+        "roles": {"reviewer": {"provider": "claude_cli", "model": "sonnet"}}}})
+    a = cfg.agents
+    assert (a.provider, a.access) == ("anthropic", "cli")
+    assert a.roles["reviewer"].provider == "anthropic" and a.roles["reviewer"].access == "cli"
+    assert a.provider_model_for("coder") == ("claude_cli", "haiku")
+    assert a.provider_model_for("reviewer") == ("claude_cli", "sonnet")
+    save_config(Project(tmp_path), cfg)
+    text = (tmp_path / ".factory" / "config.toml").read_text(encoding="utf-8")
+    assert "claude_cli" not in text and 'access = "cli"' in text
+    assert load_project(tmp_path).config.agents.provider_model_for("coder") == ("claude_cli",
+                                                                              "haiku")
+
+
+def test_access_is_inherited_only_within_the_same_vendor():
+    a = ProjectConfig.model_validate({"agents": {
+        "provider": "anthropic", "access": "cli", "model": "haiku",
+        "roles": {"coder": {"model": "opus"},  # hereda empresa y acceso
+                  "reviewer": {"access": "api", "model": "claude-sonnet-x"},
+                  "security": {"provider": "gemini", "model": "gemini-x"}}}}).agents
+    assert a.provider_model_for("coder") == ("claude_cli", "opus")
+    assert a.provider_model_for("reviewer") == ("anthropic", "claude-sonnet-x")
+    assert a.provider_model_for("security") == ("gemini", "gemini-x")
+    assert (a.vendor_for("coder"), a.access_for("security")) == ("anthropic", "api")
+
+
+def test_config_vendors_and_cli_access_match_the_provider_registry():
+    from factory_app import project as project_mod
+    from factory_app import providers
+
+    assert project_mod.PROVIDER_IDS == providers.VENDOR_IDS
+    assert project_mod.CLI_VARIANTS == {pid: p.cli_variant for pid, p in providers.PROVIDERS.items()
+                                        if p.cli_variant}

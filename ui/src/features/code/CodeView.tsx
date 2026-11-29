@@ -66,7 +66,7 @@ function TreeNode({
         onClick={() => (isDir ? toggle(entry.path) : onOpen(entry.path))}
         className={cn(
           "flex w-full min-w-0 items-center gap-1 rounded-sm py-[3px] pr-2 text-left text-[13px] transition-colors duration-100 hover:bg-accent",
-          activePath === entry.path && "bg-primary/15 text-foreground",
+          activePath === entry.path && "bg-selected text-foreground",
         )}
         style={{ paddingLeft: depth * 12 + 6 }}
         title={entry.path}
@@ -410,7 +410,7 @@ function QuickOpen({
               key={f}
               type="button"
               onClick={() => pick(f)}
-              className={cn("block w-full truncate rounded px-2 py-1.5 text-left font-mono text-xs", i === index ? "bg-primary/15" : "hover:bg-accent")}
+              className={cn("block w-full truncate rounded px-2 py-1.5 text-left font-mono text-xs", i === index ? "bg-selected" : "hover:bg-accent")}
             >
               {f}
             </button>

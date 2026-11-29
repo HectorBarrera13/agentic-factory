@@ -14,8 +14,8 @@ import {
 import { BrandMark } from "@/components/BrandMark";
 import { api, errorMessage, type Detected, type ProjectConfig } from "@/lib/api";
 import { useApp, useLoad } from "@/lib/app-state";
-import { ModelPicker } from "@/features/settings/ModelPicker";
-import { ProviderSelect } from "@/features/settings/SettingsView";
+
+import { DefaultAgentFields } from "@/features/settings/ProviderSelect";
 import { cmdText, VerifyEditor } from "@/features/settings/VerifyEditor";
 
 export function WelcomeScreen({ onOpen, unconfigured }: { onOpen: (browse?: boolean) => void; unconfigured?: boolean }) {
@@ -278,40 +278,21 @@ export function OpenProjectDialog({
               <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold">
                 <Bot className="size-3.5" /> Modelo de los agentes
               </h4>
-              <div className="grid grid-cols-[12rem_1fr] gap-3">
-                <Field label="Proveedor">
-                  <ProviderSelect
-                    label="Proveedor del proyecto"
-                    value={config.agents.provider}
-                    providers={providers.data?.items ?? []}
-                    onChange={(v) =>
-                      patch((c) => {
-                        if (!v || v === c.agents.provider) return;
-                        c.agents.provider = v;
-                        c.agents.model = "";
-                      })
-                    }
-                  />
-                </Field>
-                <Field
-                  label="Modelo"
-                  hint={
-                    detected?.suggested_model &&
-                    detected.suggested_model.provider === config.agents.provider &&
-                    detected.suggested_model.model === config.agents.model
-                      ? "Sugerido: el último modelo que pasó la prueba."
-                      : undefined
-                  }
-                >
-                  <ModelPicker
-                    label="Modelo del proyecto"
-                    provider={config.agents.provider}
-                    value={config.agents.model}
-                    onChange={(v) => patch((c) => (c.agents.model = v))}
-                    probes={probes.data}
-                  />
-                </Field>
-              </div>
+              <DefaultAgentFields
+                agents={config.agents}
+                providers={providers.data?.items ?? []}
+                probes={probes.data}
+                patch={patch}
+                labels={{ provider: "Proveedor del proyecto", access: "Acceso del proyecto", model: "Modelo del proyecto" }}
+                modelHint={
+                  detected?.suggested_model &&
+                  detected.suggested_model.provider === config.agents.provider &&
+                  (detected.suggested_model.access ?? "api") === (config.agents.access ?? "api") &&
+                  detected.suggested_model.model === config.agents.model
+                    ? "Sugerido: el último modelo que pasó la prueba."
+                    : undefined
+                }
+              />
             </section>
             <section>
               <div className="mb-2 flex items-center justify-between">

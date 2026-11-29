@@ -265,6 +265,7 @@ ENGINE_ARTIFACTS = {
     "factory-run.json",
     "traceability.md",
     "context-manifest.json",
+    "cli-sessions.json",  # sesiones del CLI por rol (factory_app/cli_sessions.py)
 }
 
 

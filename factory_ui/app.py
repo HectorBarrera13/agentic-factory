@@ -47,6 +47,7 @@ from factory_app.project import (
     ProjectConfig,
     load_project,
     save_config,
+    vendor_access,
 )
 from factory_app.roles import FactoryError
 
@@ -207,20 +208,43 @@ class ProbeBody(BaseModel):
     model: str
 
 
+def _api_access(pid: str) -> dict:
+    info = providers.PROVIDERS[pid]
+    status = credentials.status(pid)
+    return {
+        "needs_key": info.needs_key,
+        "needs_url": info.needs_url,
+        "key_optional": not info.needs_key and bool(credentials.ENV_VARS[pid][0]),
+        "default_url": credentials.DEFAULT_URLS.get(pid),
+        "status": status,
+        "configured": status["has_key"] if info.needs_key else bool(status["url"]),
+    }
+
+
 def _provider_list() -> list[dict]:
-    """Catalogo + estado de cada proveedor. Nunca incluye la clave."""
+    """Empresas con sus accesos (API y, si existe, CLI). Nunca incluye la clave.
+
+    Una empresa esta disponible si alguno de sus accesos lo esta: la API configurada o el
+    CLI encontrado en el PATH."""
     out = []
-    for pid, info in providers.PROVIDERS.items():
+    for pid in providers.VENDOR_IDS:
+        info = providers.PROVIDERS[pid]
+        api = _api_access(pid)
+        cli = None
+        if info.cli_variant:
+            variant = providers.PROVIDERS[info.cli_variant]
+            cli = {"id": variant.id, "label": variant.label,
+                   "description": variant.description, "found": providers.cli_found(pid)}
         out.append({
             "id": pid,
             "label": info.label,
             "description": info.description,
-            "needs_key": info.needs_key,
-            "needs_url": info.needs_url,
-            "key_optional": not info.needs_key and bool(credentials.ENV_VARS[pid][0]),
             "temperature_range": list(info.temperature_range),
-            "default_url": credentials.DEFAULT_URLS.get(pid),
-            "status": credentials.status(pid),
+            "access": {"api": api, "cli": cli},
+            "available": api["configured"] or bool(cli and cli["found"]),
+            # compatibilidad: campos planos de la API
+            **{k: api[k] for k in ("needs_key", "needs_url", "key_optional", "default_url",
+                                   "status")},
         })
     return out
 
@@ -373,7 +397,7 @@ def create_app(
             "providers": [
                 {"id": pid, "label": info.label,
                  "temperature_range": list(info.temperature_range)}
-                for pid, info in providers.PROVIDERS.items()
+                for pid, info in providers.PROVIDERS.items() if not info.variant_of
             ],
             "defaults": ProjectConfig().model_dump(),
         }
@@ -392,8 +416,10 @@ def create_app(
         suggested = probe_mod.latest_ok()
         # proyecto nuevo: proponer el ultimo modelo que paso la prueba (no el del codigo)
         if suggested and not found.get("has_config"):
-            found["config"]["agents"]["provider"], found["config"]["agents"]["model"] = suggested
-            found["suggested_model"] = {"provider": suggested[0], "model": suggested[1]}
+            vendor, access = vendor_access(suggested[0])
+            found["config"]["agents"].update(provider=vendor, access=access, model=suggested[1])
+            found["suggested_model"] = {"provider": vendor, "access": access,
+                                        "model": suggested[1]}
         return found
 
     @app.post("/api/projects/browse")

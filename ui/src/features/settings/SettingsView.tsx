@@ -30,11 +30,11 @@ import {
   type ProviderInfo,
 } from "@/lib/api";
 import { useApp, useLoad } from "@/lib/app-state";
-import { ProviderLogo } from "@/components/ProviderLogo";
 import { RoleIcon } from "@/lib/roles";
-import { cn } from "@/lib/utils";
+import { accessReady, roleAccess, runtimeId } from "@/lib/providers";
 import { ModelPicker, resetModelCache } from "./ModelPicker";
-import { isConfigured, ProvidersPanel } from "./ProvidersPanel";
+import { ProvidersPanel } from "./ProvidersPanel";
+import { AccessSelect, DefaultAgentFields, ProviderSelect } from "./ProviderSelect";
 import { TemperatureField } from "./TemperatureField";
 import { VerifyEditor } from "./VerifyEditor";
 
@@ -463,7 +463,7 @@ export function RoleChips({
             onClick={() => onChange(on ? value.filter((x) => x !== r) : catalog.filter((x) => x === r || value.includes(x)))}
             className={
               "rounded-full border px-2.5 py-1 text-xs transition-colors disabled:cursor-not-allowed " +
-              (on ? "border-primary bg-primary/15 text-primary" : "border-border hover:bg-accent")
+              (on ? "border-primary bg-selected text-primary" : "border-border hover:bg-accent")
             }
           >
             {roleLabel(r)}
@@ -475,39 +475,7 @@ export function RoleChips({
 }
 
 // ---------------------------------------------------------------- agentes
-export function ProviderSelect({
-  label,
-  value,
-  onChange,
-  providers,
-  inherit,
-  inherited,
-}: {
-  label: string;
-  value: ProviderId | "";
-  onChange: (v: ProviderId | "") => void;
-  providers: ProviderInfo[];
-  /** etiqueta de la opcion "heredar" (solo por rol) */
-  inherit?: string;
-  /** proveedor que se usa cuando `value` hereda (para mostrar su logo) */
-  inherited?: ProviderId;
-}) {
-  const shown = value || inherited;
-  return (
-    <div className="relative">
-      <ProviderLogo provider={shown} decorative className={cn("pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2", !value && "opacity-50")} />
-      <Select aria-label={label} className="pl-8" value={value} onChange={(e) => onChange(e.target.value as ProviderId | "")}>
-        {inherit ? <option value="">{inherit}</option> : null}
-        {providers.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.label}
-            {isConfigured(p) ? "" : " (sin configurar)"}
-          </option>
-        ))}
-      </Select>
-    </div>
-  );
-}
+export { ProviderSelect } from "./ProviderSelect";
 
 function AgentsPanel({
   draft,
@@ -526,71 +494,60 @@ function AgentsPanel({
 }) {
   const a = draft.agents;
   const range = (id: ProviderId): [number, number] => providers.find((p) => p.id === id)?.temperature_range ?? FALLBACK_RANGE;
-  const supported = (provider: ProviderId, model: string) => probes?.items[probeKey(provider, model)]?.temperature_supported;
-  const defaultInfo = providers.find((p) => p.id === a.provider);
+  const supported = (provider: string, model: string) => probes?.items[probeKey(provider, model)]?.temperature_supported;
+  const info = (id: ProviderId) => providers.find((p) => p.id === id);
+  const defaultInfo = info(a.provider);
+  const defaultAccessValue = a.access ?? "api";
+  const defaultRuntime = runtimeId(a.provider, defaultAccessValue, providers);
 
   return (
     <>
       <Card>
         <CardHeader
           title="Proveedor y modelo por defecto"
-          description="Lo usan todos los agentes salvo que se cambie por rol. Configura las claves en la pestaña Proveedores."
+          description="Lo usan todos los agentes salvo que se cambie por rol. Configura las claves y el CLI en la pestaña Proveedores."
         />
         <div className="space-y-3 p-4">
-          {defaultInfo && !isConfigured(defaultInfo) ? (
-            <Callout tone="warning">{defaultInfo.label} aún no está configurado: los runs reales (adk) fallarán hasta agregar su acceso en Proveedores.</Callout>
+          {defaultInfo && !accessReady(defaultInfo, defaultAccessValue) ? (
+            <Callout tone="warning">
+              {defaultInfo.label} · {defaultAccessValue === "cli" ? "CLI" : "API"} aún no está configurado: los runs reales (adk) fallarán hasta agregar su acceso en Proveedores.
+            </Callout>
           ) : null}
-          <div className="grid grid-cols-[12rem_1fr] gap-3">
-            <Field label="Proveedor">
-              <ProviderSelect
-                label="Proveedor por defecto"
-                value={a.provider}
-                providers={providers}
-                onChange={(v) =>
-                  patch((c) => {
-                    if (!v || v === c.agents.provider) return;
-                    c.agents.provider = v;
-                    c.agents.model = ""; // el nombre de otro proveedor no sirve: elegir de nuevo
-                    for (const o of Object.values(c.agents.roles)) if (o.provider === v) o.provider = null;
-                  })
-                }
-              />
-            </Field>
-            <Field label="Modelo">
-              <ModelPicker
-                label="Modelo por defecto"
-                provider={a.provider}
-                value={a.model}
-                onChange={(v) => patch((c) => (c.agents.model = v))}
-                probes={probes}
-                providersVersion={providersVersion}
-              />
-            </Field>
-          </div>
+          <DefaultAgentFields
+            agents={a}
+            providers={providers}
+            probes={probes}
+            patch={patch}
+            labels={{ provider: "Proveedor por defecto", access: "Acceso por defecto", model: "Modelo por defecto" }}
+            providersVersion={providersVersion}
+          />
           <Field label="Temperatura por defecto" hint="Baja = respuestas más estables; los roles de la fábrica son deterministas.">
             <TemperatureField
               label="Temperatura por defecto"
               value={a.temperature}
               onChange={(v) => patch((c) => (c.agents.temperature = v ?? 0.2))}
               range={range(a.provider)}
-              supported={supported(a.provider, a.model)}
+              supported={supported(defaultRuntime, a.model)}
             />
           </Field>
         </div>
       </Card>
       <Card>
-        <CardHeader title="Por agente" description="Vacío = hereda el valor por defecto. Si cambias el proveedor de un agente, elige también su modelo." />
+        <CardHeader title="Por agente" description="Vacío = hereda el valor por defecto. Si cambias el proveedor o el acceso de un agente, elige también su modelo." />
         <div className="divide-y divide-border">
           {roles.map((role) => {
             const o: AgentOverride = a.roles[role] ?? {};
             const provider = (o.provider || a.provider) as ProviderId;
-            const ownProvider = Boolean(o.provider && o.provider !== a.provider);
-            const model = o.model || (ownProvider ? "" : a.model);
+            const access = roleAccess(a, o);
+            const runtime = runtimeId(provider, access, providers);
+            const ownModel = runtime !== defaultRuntime; // otro proveedor o acceso: su modelo
+            const model = o.model || (ownModel ? "" : a.model);
             const set = (p: AgentOverride) =>
               patch((c) => {
                 const next = { ...(c.agents.roles[role] ?? {}), ...p };
                 if (next.provider === c.agents.provider) next.provider = null;
-                const empty = !next.provider && !next.model && (next.temperature === null || next.temperature === undefined);
+                if (next.access && next.access === roleAccess(c.agents, { ...next, access: null })) next.access = null;
+                const empty = !next.provider && !next.access && !next.model && (next.temperature === null || next.temperature === undefined);
                 if (empty) delete c.agents.roles[role];
                 else c.agents.roles[role] = next;
               });
@@ -601,19 +558,32 @@ function AgentsPanel({
                     <RoleIcon role={role} size="sm" />
                     <span className="truncate" title={ROLE_LABEL[role] ?? role}>{ROLE_LABEL[role] ?? role}</span>
                   </span>
-                  <ProviderSelect
-                    label={`Proveedor ${role}`}
-                    value={o.provider ?? ""}
-                    inherit={`Hereda · ${providers.find((p) => p.id === a.provider)?.label ?? a.provider}`}
-                    inherited={a.provider}
-                    providers={providers}
-                    onChange={(v) => set({ provider: v || null, model: v && v !== a.provider ? null : o.model ?? null })}
-                  />
+                  <div className="flex min-w-0 items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <ProviderSelect
+                        label={`Proveedor ${role}`}
+                        value={o.provider ?? ""}
+                        inherit={`Hereda · ${defaultInfo?.label ?? a.provider}`}
+                        inherited={a.provider}
+                        providers={providers}
+                        onChange={(v) =>
+                          set({ provider: v || null, access: null, model: v && v !== a.provider ? null : o.model ?? null })
+                        }
+                      />
+                    </div>
+                    <AccessSelect
+                      label={`Acceso ${role}`}
+                      provider={info(provider)}
+                      value={access}
+                      inherited={!o.access}
+                      onChange={(v) => v !== access && set({ access: v, model: null })}
+                    />
+                  </div>
                   <ModelPicker
                     label={`Modelo ${role}`}
-                    provider={provider}
+                    provider={runtime}
                     value={o.model ?? ""}
-                    placeholder={ownProvider ? undefined : a.model}
+                    placeholder={ownModel ? undefined : a.model}
                     onChange={(v) => set({ model: v || null })}
                     probes={probes}
                     providersVersion={providersVersion}
@@ -627,7 +597,7 @@ function AgentsPanel({
                     inherited={a.temperature}
                     onChange={(v) => set({ temperature: v })}
                     range={range(provider)}
-                    supported={model ? supported(provider, model) : undefined}
+                    supported={model ? supported(runtime, model) : undefined}
                   />
                 </div>
               </div>

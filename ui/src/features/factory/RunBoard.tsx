@@ -655,7 +655,7 @@ function ArtifactsPane({ detail, selected, onSelect }: { detail: RunDetail; sele
             type="button"
             onClick={() => onSelect(a.name)}
             title={a.name}
-            className={cn("flex w-full min-w-0 items-center gap-1.5 rounded px-2 py-1.5 text-left font-mono text-[11px] transition-colors duration-100 hover:bg-accent", a.name === current && "bg-primary/15 text-foreground")}
+            className={cn("flex w-full min-w-0 items-center gap-1.5 rounded px-2 py-1.5 text-left font-mono text-[11px] transition-colors duration-100 hover:bg-accent", a.name === current && "bg-selected text-foreground")}
           >
             <FileText className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="truncate">{a.name}</span>
@@ -712,7 +712,7 @@ function DiffPane({
             key={f.path}
             type="button"
             onClick={() => setSelected(f.path)}
-            className={cn("flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-left font-mono text-[11px] hover:bg-accent", f.path === current && "bg-primary/15")}
+            className={cn("flex w-full items-center gap-1.5 rounded px-2 py-1.5 text-left font-mono text-[11px] hover:bg-accent", f.path === current && "bg-selected")}
             title={f.path}
           >
             <span className={cn("w-3 font-semibold", statusTone(f.status))}>{f.status}</span>

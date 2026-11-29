@@ -2,25 +2,32 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ModelPicker, resetModelCache } from "@/features/settings/ModelPicker";
+import { AccessSelect } from "@/features/settings/ProviderSelect";
 import { ProvidersPanel } from "@/features/settings/ProvidersPanel";
 import { RoleChips } from "@/features/settings/SettingsView";
 import { TemperatureField } from "@/features/settings/TemperatureField";
-import { api, type Probes, type ProviderInfo, type ProviderStatus } from "@/lib/api";
+import { api, type CliAccess, type Probes, type ProviderInfo, type ProviderStatus } from "@/lib/api";
 
 const none: ProviderStatus = { has_key: false, key_source: "none", last4: null, url: null, url_source: "none" };
 
-const provider = (over: Partial<ProviderInfo>): ProviderInfo => ({
-  id: "anthropic",
-  label: "Anthropic",
-  description: "Modelos Claude",
-  needs_key: true,
-  needs_url: false,
-  key_optional: false,
-  temperature_range: [0, 1],
-  default_url: null,
-  status: none,
-  ...over,
-});
+const provider = (over: Partial<ProviderInfo> & { cli?: CliAccess | null }): ProviderInfo => {
+  const { cli = null, ...rest } = over;
+  const base = {
+    id: "anthropic" as const,
+    label: "Anthropic",
+    description: "Modelos Claude",
+    needs_key: true,
+    needs_url: false,
+    key_optional: false,
+    temperature_range: [0, 1] as [number, number],
+    default_url: null,
+    status: none,
+    ...rest,
+  };
+  const configured = base.needs_key ? base.status.has_key : Boolean(base.status.url);
+  const api = { needs_key: base.needs_key, needs_url: base.needs_url, key_optional: base.key_optional, default_url: base.default_url, status: base.status, configured };
+  return { ...base, access: { api, cli }, available: configured || Boolean(cli?.found) };
+};
 
 const PROVIDERS: ProviderInfo[] = [
   provider({ id: "gemini", label: "Google Gemini", temperature_range: [0, 2], status: { ...none, has_key: true, key_source: "env", last4: "9xyz" } }),
@@ -165,5 +172,28 @@ describe("RoleChips", () => {
   it("un gate no puede quedarse sin roles", () => {
     render(<RoleChips label="Roles plan" catalog={catalog} value={["tech lead"]} onChange={vi.fn()} keepOne />);
     expect(screen.getByRole("button", { name: "Tech Lead" })).toBeDisabled();
+  });
+});
+
+describe("AccessSelect", () => {
+  const cli: CliAccess = { id: "claude_cli", label: "Claude Code", description: "", found: true };
+
+  it("solo con el CLI listo: la API queda bloqueada y el CLI es solo guia", async () => {
+    const onChange = vi.fn();
+    render(<AccessSelect label="Acceso" provider={provider({ cli })} value="cli" onChange={onChange} />);
+    const apiOpt = screen.getByRole("radio", { name: "API" });
+    expect(apiOpt).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "CLI" })).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(apiOpt);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("con API y CLI listos se elige cualquiera", async () => {
+    const onChange = vi.fn();
+    const both = provider({ cli, status: { ...none, has_key: true, key_source: "file", last4: "1234" } });
+    render(<AccessSelect label="Acceso" provider={both} value="cli" onChange={onChange} />);
+    expect(screen.getByRole("radio", { name: "API" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("radio", { name: "API" }));
+    expect(onChange).toHaveBeenCalledWith("api");
   });
 });

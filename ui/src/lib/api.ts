@@ -11,10 +11,17 @@ export interface Profile {
   incomplete?: boolean;
 }
 
+/** Empresa del modelo (lo que se elige en Ajustes). */
 export type ProviderId = "gemini" | "anthropic" | "openai" | "ollama" | "openai_compatible";
+/** Id de ejecucion: la empresa, o su acceso por CLI (`claude_cli` = Anthropic por CLI). */
+export type RuntimeProviderId = ProviderId | "claude_cli";
+/** Como se habla con la empresa: su API o su CLI con la sesion iniciada. */
+export type Access = "api" | "cli";
 
 export interface AgentOverride {
   provider?: ProviderId | null;
+  /** null = hereda (el acceso del default si es la misma empresa; si no, API) */
+  access?: Access | null;
   model?: string | null;
   temperature?: number | null;
 }
@@ -27,6 +34,25 @@ export interface ProviderStatus {
   url_source: "env" | "file" | "none";
 }
 
+export interface ApiAccess {
+  needs_key: boolean;
+  needs_url: boolean;
+  key_optional: boolean;
+  default_url: string | null;
+  status: ProviderStatus;
+  /** tiene la clave (o la URL) minima para usarse */
+  configured: boolean;
+}
+
+export interface CliAccess {
+  /** id de ejecucion del acceso por CLI */
+  id: RuntimeProviderId;
+  label: string;
+  description: string;
+  /** el ejecutable esta en el PATH */
+  found: boolean;
+}
+
 export interface ProviderInfo {
   id: ProviderId;
   label: string;
@@ -37,9 +63,13 @@ export interface ProviderInfo {
   temperature_range: [number, number];
   default_url: string | null;
   status: ProviderStatus;
+  /** API siempre; CLI solo si la empresa tiene uno */
+  access: { api: ApiAccess; cli: CliAccess | null };
+  /** alguno de sus accesos esta listo */
+  available: boolean;
 }
 
-export type ConnectionKind = "OK" | "INVALID_KEY" | "UNREACHABLE" | "ERROR" | "NO_KEY" | "NO_URL";
+export type ConnectionKind = "OK" | "INVALID_KEY" | "UNREACHABLE" | "ERROR" | "NO_KEY" | "NO_URL" | "NO_CLI";
 
 export interface ConnectionTest {
   ok: boolean;
@@ -69,7 +99,7 @@ export interface ProbeResult {
 }
 
 export interface ModelInUse {
-  provider: ProviderId;
+  provider: RuntimeProviderId;
   model: string;
   roles: string[];
   probe: ProbeResult | null;
@@ -109,6 +139,7 @@ export interface ProjectConfig {
   run: { command: string[] | string; cwd: string; url?: string | null };
   agents: {
     provider: ProviderId;
+    access: Access;
     model: string;
     temperature: number;
     roles: Record<string, AgentOverride>;
@@ -446,7 +477,7 @@ export interface Detected {
   notes: string[];
   has_config: boolean;
   /** Proyecto nuevo: ultimo modelo que paso la prueba (ya aplicado en config). */
-  suggested_model?: { provider: ProviderId; model: string };
+  suggested_model?: { provider: ProviderId; access: Access; model: string };
 }
 
 export class ApiError extends Error {
@@ -581,15 +612,15 @@ export const api = {
     request<{ status: ProviderStatus; test: ConnectionTest }>("PUT", `/api/providers/${enc(id)}`, body),
   deleteProviderKey: (id: ProviderId) =>
     request<{ status: ProviderStatus }>("DELETE", `/api/providers/${enc(id)}/key`),
-  testProvider: (id: ProviderId) => request<ConnectionTest>("POST", `/api/providers/${enc(id)}/test`),
-  providerModels: (id: ProviderId, refresh = false) =>
+  testProvider: (id: RuntimeProviderId) => request<ConnectionTest>("POST", `/api/providers/${enc(id)}/test`),
+  providerModels: (id: RuntimeProviderId, refresh = false) =>
     request<{ items: ModelEntry[]; error: { kind: ConnectionKind; message: string } | null }>(
       "GET",
       `/api/providers/${enc(id)}/models?${q({ refresh: String(refresh) })}`,
     ),
   probes: () => request<Probes>("GET", "/api/models/probes"),
   modelsInUse: () => request<{ items: ModelInUse[] }>("GET", "/api/models/in-use"),
-  probe: (provider: ProviderId, model: string) =>
+  probe: (provider: RuntimeProviderId, model: string) =>
     request<ProbeResult>("POST", "/api/models/probe", { provider, model }),
 };
 

@@ -104,7 +104,7 @@ export function ActivityLog({ events, busy }: { events: ActivityEvent[]; busy: b
               role="radio"
               aria-checked={all === v}
               onClick={() => setAll(v as boolean)}
-              className={cn("rounded px-2 py-0.5", all === v ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground")}
+              className={cn("rounded px-2 py-0.5", all === v ? "bg-selected text-primary" : "text-muted-foreground hover:text-foreground")}
             >
               {t as string}
             </button>

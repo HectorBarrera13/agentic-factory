@@ -17,7 +17,7 @@ from google.adk.models.llm_response import LlmResponse  # noqa: E402
 from google.adk.runners import InMemoryRunner  # noqa: E402
 from google.genai import types  # noqa: E402
 
-from factory_app import agents, audit, tools, workflows  # noqa: E402
+from factory_app import agents, audit, loop_guard, tools, workflows  # noqa: E402
 from factory_app.context import project  # noqa: E402
 from factory_app.orchestrator import ADKExecutor, final_text  # noqa: E402
 from tests.factory.conftest import activate_project  # noqa: E402
@@ -141,7 +141,8 @@ def test_agents_use_low_temperature_and_no_internal_retries():
         agent = factory()
         assert agent.generate_content_config.temperature == project().config.agents.temperature
         assert agent.model.retry_options.attempts == 1  # solo reintenta el orquestador
-        assert agent.after_tool_callback is audit.record_tool_call
+        assert agent.before_tool_callback == [audit.record_tool_start, loop_guard.before_tool]
+        assert agent.after_tool_callback == [audit.record_tool_call, loop_guard.after_tool]
 
 
 @pytest.mark.parametrize(
