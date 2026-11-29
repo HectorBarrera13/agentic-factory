@@ -5,6 +5,7 @@
 - openai            -> google.adk LiteLlm("openai/<modelo>")
 - ollama            -> google.adk LiteLlm("ollama_chat/<modelo>", api_base=<url>)
 - openai_compatible -> google.adk LiteLlm("openai/<modelo>", api_base=<url>)
+- claude_cli        -> factory_app.cli_llm.ClaudeCliLlm (`claude -p` con la suscripcion)
 
 Imports perezosos: el modo fake y la CLI no cargan anthropic/litellm. Las claves salen de
 factory_app.credentials (~/.agentic-factory/credentials.json > entorno real como respaldo).
@@ -42,6 +43,10 @@ def build_llm(provider: str, model: str):
     if not model or not model.strip():
         raise FactoryError(f"falta el modelo para el proveedor {provider}")
     credentials.apply_to_env()
+    if provider == "claude_cli":
+        from .cli_llm import ClaudeCliLlm
+
+        return _retrying(ClaudeCliLlm)(model=model)
     if provider == "gemini":
         from google.adk.models.google_llm import Gemini
         from google.genai import types

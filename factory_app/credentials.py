@@ -28,6 +28,8 @@ ENV_VARS: dict[str, tuple[tuple[str, ...], str | None]] = {
     "openai": (("OPENAI_API_KEY",), None),
     "ollama": ((), "OLLAMA_HOST"),
     "openai_compatible": (("OPENAI_COMPATIBLE_API_KEY",), "OPENAI_COMPATIBLE_BASE_URL"),
+    # sin clave ni URL: usa el login del CLI `claude` (suscripcion)
+    "claude_cli": ((), None),
 }
 DEFAULT_URLS = {"ollama": "http://localhost:11434"}
 

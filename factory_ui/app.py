@@ -17,6 +17,7 @@ import asyncio
 import contextlib
 import json
 import secrets
+import shutil
 import subprocess
 import sys
 import webbrowser
@@ -221,6 +222,8 @@ def _provider_list() -> list[dict]:
             "temperature_range": list(info.temperature_range),
             "default_url": credentials.DEFAULT_URLS.get(pid),
             "status": credentials.status(pid),
+            "cli": info.cli,
+            "cli_found": bool(shutil.which("claude")) if info.cli else None,
         })
     return out
 

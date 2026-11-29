@@ -126,9 +126,18 @@ NODE_SPEC = (
     "\u2139 tests 21\n\u2139 suites 8\n\u2139 pass 20\n\u2139 fail 1\n"
 )
 NODE_TAP = "TAP version 13\nok 1 - sala\n1..3\n# tests 3\n# pass 3\n# fail 0\n"
+# Reporter spec con color (asi lo emite node cuando hay FORCE_COLOR / TTY): salida real de
+# `npm test` en CR-07 de ada-07, recortada.
+NODE_SPEC_COLOR = (
+    "▶ Domain Model\n  \x1b[32m✔ should create a note \x1b[90m(6.19ms)\x1b[39m\x1b[39m\n"
+    "\x1b[34mℹ tests 14\x1b[39m\n\x1b[34mℹ suites 4\x1b[39m\n"
+    "\x1b[34mℹ pass 14\x1b[39m\n\x1b[34mℹ fail 0\x1b[39m\n"
+    "\x1b[34mℹ duration_ms 128.4545\x1b[39m\n"
+)
 
 
-@pytest.mark.parametrize(("stdout", "expected"), [(NODE_SPEC, (21, 1)), (NODE_TAP, (3, 0))])
+@pytest.mark.parametrize(("stdout", "expected"), [
+    (NODE_SPEC, (21, 1)), (NODE_TAP, (3, 0)), (NODE_SPEC_COLOR, (14, 0))])
 def test_node_test_summary_is_counted_for_exit_code_commands(stdout, expected):
     v = {"ok": False, "results": [
         {"command": "node --test tests/*.test.mjs", "kind": "exit_code", "stdout": stdout,

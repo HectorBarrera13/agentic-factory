@@ -503,7 +503,7 @@ def test_profiles_only_accept_catalog_roles(client):
     assert meta["role_catalog"] == ["product owner", "tech lead", "human reviewer", "reviewer",
                                     "release manager"]
     assert {p["id"] for p in meta["providers"]} == {"gemini", "anthropic", "openai", "ollama",
-                                                    "openai_compatible"}
+                                                    "openai_compatible", "claude_cli"}
 
 
 def test_old_profiles_with_unknown_roles_load_as_incomplete(client, tmp_path):

@@ -7,6 +7,7 @@ el usuario; la clave nunca se registra ni se devuelve.
 
 from __future__ import annotations
 
+import shutil
 import threading
 import time
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ class ProviderInfo:
     needs_url: bool
     temperature_range: tuple[float, float]
     description: str
+    cli: bool = False  # LLM servido por un CLI local con sesion iniciada (sin clave/URL)
 
 
 PROVIDERS: dict[str, ProviderInfo] = {
@@ -40,12 +42,20 @@ PROVIDERS: dict[str, ProviderInfo] = {
         "openai_compatible", "Servidor compatible con OpenAI", False, True, (0.0, 2.0),
         "LM Studio, vLLM, llama.cpp server u otro endpoint /v1 compatible (clave opcional).",
     ),
+    "claude_cli": ProviderInfo(
+        "claude_cli", "Claude Code (CLI · suscripción)", False, False, (0.0, 1.0),
+        "Usa tu suscripción de Claude por el CLI `claude` (sesión iniciada), sin API key. "
+        "Prototipo: cada turno lanza `claude -p` sin herramientas propias.",
+        cli=True,
+    ),
 }
 PROVIDER_IDS = tuple(PROVIDERS)
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 ANTHROPIC_URL = "https://api.anthropic.com/v1/models"
 OPENAI_URL = "https://api.openai.com/v1/models"
+# Alias que el CLI resuelve al ultimo modelo de cada familia (no hay endpoint de listado).
+CLAUDE_CLI_MODELS = ("haiku", "opus", "sonnet")
 # Modelos de OpenAI que no sirven para agentes de texto.
 OPENAI_EXCLUDE = ("embedding", "tts", "whisper", "dall-e", "image", "moderation", "realtime",
                   "audio", "transcribe", "search", "davinci", "babbage", "sora")
@@ -151,6 +161,11 @@ def _fetch(provider: str) -> list[dict]:
         base = _require_url(provider)
         data = _get(f"{base}/models" if base.endswith("/v1") else f"{base}/v1/models", headers)
         return [{"id": m["id"], "label": m["id"]} for m in data.get("data", [])]
+    if provider == "claude_cli":
+        if not shutil.which("claude"):
+            raise ConnectionProblem("NO_CLI", "no se encontro el ejecutable `claude` en el PATH")
+        return [{"id": m, "label": f"Claude {m.capitalize()} (alias del CLI)"}
+                for m in CLAUDE_CLI_MODELS]
     raise FactoryError(f"proveedor desconocido: {provider!r}")
 
 
@@ -189,7 +204,7 @@ def effective_temperature(provider: str, value: float | None,
                           supported: bool | None = True) -> float | None:
     """Temperatura que realmente se envia: recortada al rango nativo del proveedor, o
     None (no se envia) si el probe detecto que el modelo no la acepta."""
-    if value is None or supported is False:
-        return None
+    if value is None or supported is False or info(provider).cli:
+        return None  # el CLI no expone temperatura
     lo, hi = info(provider).temperature_range
     return min(max(float(value), lo), hi)

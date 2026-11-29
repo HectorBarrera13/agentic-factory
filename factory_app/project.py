@@ -38,8 +38,8 @@ DEFAULT_GATE_ROLES: dict[str, list[str]] = {
 # Catalogo cerrado de roles humanos que pueden firmar (perfiles y gates eligen de aqui).
 ROLE_CATALOG = ("product owner", "tech lead", "human reviewer", "reviewer", "release manager")
 # Proveedores de modelos (ver factory_app/providers.py).
-PROVIDER_IDS = ("gemini", "anthropic", "openai", "ollama", "openai_compatible")
-ProviderId = Literal["gemini", "anthropic", "openai", "ollama", "openai_compatible"]
+PROVIDER_IDS = ("gemini", "anthropic", "openai", "ollama", "openai_compatible", "claude_cli")
+ProviderId = Literal["gemini", "anthropic", "openai", "ollama", "openai_compatible", "claude_cli"]
 
 # Lo que ningun agente escribe en ningun proyecto (ademas de `code.never_write`).
 ALWAYS_NEVER_WRITE = (".git", ".factory", ".env")

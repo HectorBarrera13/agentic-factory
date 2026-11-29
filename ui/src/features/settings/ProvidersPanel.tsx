@@ -16,11 +16,13 @@ const KIND_TEXT: Record<string, string> = {
   UNREACHABLE: "Sin conexión con el servidor",
   NO_KEY: "Falta la API key",
   NO_URL: "Falta la URL del servidor",
+  NO_CLI: "No se encontró el CLI en el PATH",
   ERROR: "Error del proveedor",
 };
 
-/** El proveedor tiene lo minimo para usarse (clave o URL segun el caso). */
+/** El proveedor tiene lo minimo para usarse (clave, URL o el CLI instalado segun el caso). */
 export function isConfigured(p: ProviderInfo): boolean {
+  if (p.cli) return Boolean(p.cli_found);
   return p.needs_key ? p.status.has_key : Boolean(p.status.url);
 }
 
@@ -67,7 +69,13 @@ export function ProvidersPanel({
           {providers.map((p) => {
             const test = tests[p.id];
             // verde = probado OK, o con clave/URL propia; una URL por defecto sin probar no cuenta
-            const ok = test ? test.ok : p.needs_key ? p.status.has_key : p.status.url_source !== "none";
+            const ok = test
+              ? test.ok
+              : p.cli
+                ? Boolean(p.cli_found)
+                : p.needs_key
+                  ? p.status.has_key
+                  : p.status.url_source !== "none";
             return (
               <button
                 key={p.id}
@@ -201,13 +209,23 @@ function ProviderForm({
         </Field>
       ) : null}
 
+      {p.cli ? (
+        <Callout tone={p.cli_found ? "info" : "warning"}>
+          {p.cli_found
+            ? "Usa la sesión iniciada del CLI en este equipo: no necesita clave. Prueba un modelo para validar tu suscripción."
+            : "Instala el CLI y inicia sesión en una terminal; después pulsa Probar conexión."}
+        </Callout>
+      ) : null}
+
       {test ? <TestResult test={test} /> : null}
       {error ? <Callout tone="danger">{error}</Callout> : null}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm" disabled={!canSave} loading={busy === "save"}>
-          <Save /> Guardar y probar
-        </Button>
+        {p.cli ? null : (
+          <Button type="submit" size="sm" disabled={!canSave} loading={busy === "save"}>
+            <Save /> Guardar y probar
+          </Button>
+        )}
         <Button
           type="button"
           size="sm"

@@ -11,7 +11,7 @@ export interface Profile {
   incomplete?: boolean;
 }
 
-export type ProviderId = "gemini" | "anthropic" | "openai" | "ollama" | "openai_compatible";
+export type ProviderId = "gemini" | "anthropic" | "openai" | "ollama" | "openai_compatible" | "claude_cli";
 
 export interface AgentOverride {
   provider?: ProviderId | null;
@@ -37,9 +37,13 @@ export interface ProviderInfo {
   temperature_range: [number, number];
   default_url: string | null;
   status: ProviderStatus;
+  /** LLM servido por un CLI local con sesion iniciada (sin clave ni URL). */
+  cli?: boolean;
+  /** Solo si `cli`: el ejecutable esta en el PATH. */
+  cli_found?: boolean | null;
 }
 
-export type ConnectionKind = "OK" | "INVALID_KEY" | "UNREACHABLE" | "ERROR" | "NO_KEY" | "NO_URL";
+export type ConnectionKind = "OK" | "INVALID_KEY" | "UNREACHABLE" | "ERROR" | "NO_KEY" | "NO_URL" | "NO_CLI";
 
 export interface ConnectionTest {
   ok: boolean;

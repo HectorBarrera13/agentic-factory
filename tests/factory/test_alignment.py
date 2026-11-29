@@ -198,6 +198,78 @@ def test_a_summary_mention_does_not_steal_the_start_of_the_finding():
     assert seg["RF-02"] == "RF-02 | SHOULD FIX | nombre\n"
 
 
+# Re-review real (CR-07 de ada-07, claude_cli/haiku): primero un estado en prosa por finding,
+# en vinetas que empiezan por el id; las filas con severidad vienen despues de "Hallazgos:".
+PROSE_THEN_ROWS = (
+    "Re-revision CR-07 (fix autorizado: RF-02, RF-03)\n\n"
+    "Estado de los hallazgos autorizados:\n"
+    "- RF-02 NO RESUELTO. El diff no toca package.json.\n"
+    "- RF-03 NO RESUELTO. test-integrity no disponible para javascript.\n\n"
+    "Regresiones revisadas: ninguna.\n\n"
+    "Hallazgos:\n"
+    "RF-02 | SHOULD FIX | AC-07.4 | package.json:n/a | el lint no valida js/summary.js\n"
+    "RF-03 | SHOULD FIX | AC-07.1 | VERIFICATION_SUMMARY | sin evidencia de integridad\n"
+    "RF-04 | OPTIONAL | AC-07.4 | index.html:143 | aria-live anidado\n\n"
+    "MUST FIX: 0\nSHOULD FIX: 2\n"
+)
+
+
+def test_a_prose_bullet_does_not_steal_the_finding_row(tmp_path):
+    seg = ORCH.finding_segments(PROSE_THEN_ROWS)
+    assert seg["RF-02"].startswith("RF-02 | SHOULD FIX | AC-07.4")
+    assert seg["RF-03"].startswith("RF-03 | SHOULD FIX | AC-07.1")
+    assert "Hallazgos:" not in seg["RF-03"]  # el extracto del fix no queda cortado
+    (tmp_path / "08-review-report.md").write_text(PROSE_THEN_ROWS, encoding="utf-8")
+    assert ORCH.finding_severities(tmp_path) == {
+        "RF-02": "SHOULD FIX", "RF-03": "SHOULD FIX", "RF-04": "OPTIONAL"}
+
+
+# Re-review real (CR-08 de ada-07, claude_cli/haiku): los findings de la ronda anterior solo
+# se comentan en prosa, y una linea menciona varios con severidades ajenas.
+RE_REVIEW_PROSE = (
+    "Estado de los hallazgos autorizados:\n"
+    "- RF-01: RESUELTO. El test ejecuta createNoteCardElement real.\n"
+    "- HR-03: NO RESUELTO. Ver RF-07.\n\n"
+    "Fuera de esta autorizacion: HR-02 (SHOULD FIX, constante) y HR-04 (MUST FIX, modulo ES).\n\n"
+    "Hallazgos:\n"
+    "RF-07 | MUST FIX | AC-08.4 | js/app.js:160 | aria-label en span sin rol\n"
+)
+
+
+def test_a_finding_only_mentioned_in_the_re_review_keeps_its_archived_severity(tmp_path):
+    (tmp_path / "08-review-report.md").write_text(RE_REVIEW_PROSE, encoding="utf-8")
+    (tmp_path / "08-review-report-round0.md").write_text(
+        "RF-01 | SHOULD FIX | AC-08.4 | tests | falsa confianza\n", encoding="utf-8")
+    (tmp_path / "08b-human-review-findings-round0.md").write_text(
+        "HR-02 | SHOULD FIX | - | - | constante\n"
+        "HR-03 | SHOULD FIX | - | - | title accesible\n"
+        "HR-04 | MUST FIX | - | - | modulo ES\n", encoding="utf-8")
+    assert ORCH.finding_severities(tmp_path) == {
+        "RF-07": "MUST FIX", "RF-01": "SHOULD FIX", "HR-02": "SHOULD FIX",
+        "HR-03": "SHOULD FIX", "HR-04": "MUST FIX"}  # HR-04 no hereda el SHOULD FIX de HR-02
+
+
+def test_the_newest_archived_round_wins(tmp_path):
+    (tmp_path / "08-review-report.md").write_text("- RF-01 sigue abierto\n", encoding="utf-8")
+    (tmp_path / "08-review-report-round0.md").write_text("RF-01 | OPTIONAL | x\n", "utf-8")
+    (tmp_path / "08-review-report-round1.md").write_text("RF-01 | MUST FIX | x\n", "utf-8")
+    assert ORCH.finding_severities(tmp_path) == {"RF-01": "MUST FIX"}
+
+
+def test_prose_then_rows_should_fix_accepted_does_not_loop(sandbox):  # noqa: F811
+    run = sandbox()
+    ex = FakeExecutor(review_report=PROSE_THEN_ROWS)
+    exc = drive(run, ex, findings={"RF_02": "ACCEPTED", "RF_03": "ACCEPTED"}, stop_at="release")
+    assert exc.gate == "release"
+    assert not (run / "11-fix-report.md").exists()
+
+
+def test_a_finding_without_any_row_still_uses_its_first_mention():
+    text = "- RF-09 la funcion no valida nulos (MUST FIX)\n  evidencia: js/a.js:3\n"
+    seg = ORCH.finding_segments(text)
+    assert seg["RF-09"].startswith("- RF-09 la funcion")
+
+
 def test_table_rows_and_headings_are_finding_rows():
     text = "| RF-01 | MUST FIX | a |\n| RF-02 | SHOULD FIX | b |\n### SEC-01\nHIGH sql\n## Fin\n"
     seg = ORCH.finding_segments(text)
