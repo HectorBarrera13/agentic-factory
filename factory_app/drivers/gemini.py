@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from .base import Credentials, Driver, Http, LlmSpec, retry_delay_hint
+from .base import Credentials, Driver, Http, LlmSpec, Options, retry_delay_hint
+from .options import temperature
 
 MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 # modelo de un proyecto nuevo (Gemini es el proveedor por defecto de la fabrica)
 DEFAULT_MODEL = "gemini-3.8-flash"
 
 
-def build(model: str, creds: Credentials) -> LlmSpec:
+def build(model: str, creds: Credentials, options: Options) -> LlmSpec:
     # la clave llega por el entorno (credentials.apply_to_env), como la lee google.genai
     from google.adk.models.google_llm import Gemini
     from google.genai import types
@@ -41,7 +42,7 @@ DRIVER = Driver(
     build=build,
     fetch_models=fetch_models,
     needs_key=True,
-    temperature_range=(0.0, 2.0),
+    options=(temperature(2.0),),
     key_vars=("GEMINI_API_KEY", "GOOGLE_API_KEY"),
     transient_markers=("resource_exhausted", "high demand"),
     error_markers={"INVALID_KEY": ("api key not valid",), "QUOTA": ("resource_exhausted",)},

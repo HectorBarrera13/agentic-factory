@@ -17,6 +17,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Protocol
 
+from .options import Option, Resolved, Rule, resolve
+
 
 class ConnectionProblem(Exception):
     """Fallo al hablar con el proveedor (listar modelos / probar conexion)."""
@@ -44,6 +46,8 @@ class Http(Protocol):
 
 # (clase BaseLlm de ADK, kwargs del constructor). El core la envuelve con su reintento.
 LlmSpec = tuple[type, dict[str, Any]]
+# opciones ya resueltas (lo que se envia), por clave
+Options = Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -51,15 +55,15 @@ class Driver:
     id: str
     label: str
     description: str
-    # construye el LLM de ADK para un modelo con las credenciales resueltas
-    build: Callable[[str, Credentials], LlmSpec]
+    # construye el LLM de ADK para un modelo con las credenciales y opciones resueltas
+    build: Callable[[str, Credentials, Options], LlmSpec]
     # modelos de texto que ofrece (lista viva del endpoint, no escrita a mano)
     fetch_models: Callable[[Http], list[dict]]
     needs_key: bool = False
     needs_url: bool = False
-    temperature_range: tuple[float, float] = (0.0, 2.0)
-    # False: el proveedor no expone temperatura (no se envia aunque este en Ajustes)
-    sends_temperature: bool = True
+    # opciones que admite (temperatura, esfuerzo...) y reglas entre ellas; ver options.py
+    options: tuple[Option, ...] = ()
+    rules: tuple[Rule, ...] = ()
     # credenciales: variables de entorno de respaldo (por prioridad) y URL por defecto
     key_vars: tuple[str, ...] = ()
     url_var: str | None = None
@@ -74,6 +78,27 @@ class Driver:
     error_markers: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     # segundos que el proveedor pide esperar, leidos del texto del error (None = no dice)
     retry_hint: Callable[[str], int | None] | None = None
+
+    def option(self, key: str) -> Option | None:
+        return next((o for o in self.options if o.key == key), None)
+
+    @property
+    def temperature_range(self) -> tuple[float, float] | None:
+        """Rango nativo de su temperatura (None = no la expone)."""
+        t = self.option("temperature")
+        return None if t is None else (t.min or 0.0, t.max or 0.0)
+
+    def resolve(self, requested: Mapping[str, Any],
+                unsupported: set[str] | frozenset[str] = frozenset()) -> Resolved:
+        return resolve(self.options, self.rules, requested, unsupported)
+
+    def request_config(self, effective: Options) -> Any:
+        """`GenerateContentConfig` de ADK con las opciones que van en la peticion."""
+        from google.genai import types
+
+        fields = {o.config_field: effective[o.key] for o in self.options
+                  if o.config_field and o.key in effective}
+        return types.GenerateContentConfig(**fields)
 
     @property
     def cli(self) -> bool:

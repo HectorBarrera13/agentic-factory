@@ -5,14 +5,14 @@ from __future__ import annotations
 
 import shutil
 
-from .base import ConnectionProblem, Credentials, Driver, Http, LlmSpec, retry_delay_hint
+from .base import ConnectionProblem, Credentials, Driver, Http, LlmSpec, Options, retry_delay_hint
 
 COMMAND = "claude"
 # Alias que el CLI resuelve al ultimo modelo de cada familia (no hay endpoint de listado).
 MODELS = ("haiku", "opus", "sonnet")
 
 
-def build(model: str, creds: Credentials) -> LlmSpec:
+def build(model: str, creds: Credentials, options: Options) -> LlmSpec:
     from ..cli_llm import ClaudeCliLlm
 
     return ClaudeCliLlm, {"model": model}
@@ -31,8 +31,7 @@ DRIVER = Driver(
                 "key. Prototipo: cada turno lanza `claude -p` sin herramientas propias.",
     build=build,
     fetch_models=fetch_models,
-    temperature_range=(0.0, 1.0),
-    sends_temperature=False,  # `claude -p` no expone temperatura
+    options=(),  # `claude -p` no expone temperatura
     variant_of="anthropic",
     cli_command=COMMAND,
     # cli_llm escribe el limite de la suscripcion como `retryDelay: Ns`

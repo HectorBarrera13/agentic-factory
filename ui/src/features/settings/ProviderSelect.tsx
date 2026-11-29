@@ -1,7 +1,7 @@
 import { Field, RichSelect } from "@/components/ui";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import type { Access, ProjectConfig, Probes, ProviderId, ProviderInfo } from "@/lib/api";
-import { accessReady, defaultAccess, runtimeId } from "@/lib/providers";
+import { accessOptions, accessReady, defaultAccess, keepDeclared, runtimeId } from "@/lib/providers";
 import { cn } from "@/lib/utils";
 import { ModelPicker } from "./ModelPicker";
 
@@ -131,9 +131,12 @@ export function DefaultAgentFields({
               onChange={(v) =>
                 patch((c) => {
                   if (!v || v === c.agents.provider) return;
+                  const next = providers.find((p) => p.id === v);
                   c.agents.provider = v;
-                  c.agents.access = defaultAccess(providers.find((p) => p.id === v));
+                  c.agents.access = defaultAccess(next);
                   c.agents.model = ""; // el nombre de otro proveedor no sirve: elegir de nuevo
+                  // las opciones que el nuevo proveedor no declara se quitan
+                  c.agents.options = keepDeclared(c.agents.options, accessOptions(next, c.agents.access).options) ?? {};
                   for (const o of Object.values(c.agents.roles ?? {})) if (o.provider === v) o.provider = null;
                 })
               }
@@ -148,6 +151,7 @@ export function DefaultAgentFields({
                 if (v === (c.agents.access ?? "api")) return;
                 c.agents.access = v;
                 c.agents.model = ""; // los modelos dependen del acceso
+                c.agents.options = keepDeclared(c.agents.options, accessOptions(info, v).options) ?? {};
               })
             }
           />

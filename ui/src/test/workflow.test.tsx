@@ -17,7 +17,7 @@ import { AppProvider, useApp } from "@/lib/app-state";
 import { formatRoute, parseHash } from "@/lib/route";
 
 const config = {
-  agents: { provider: "gemini", model: "gemini-a", temperature: 0.2, roles: {} },
+  agents: { provider: "gemini", model: "gemini-a", options: { temperature: 0.2 }, roles: {} },
 } as unknown as ProjectConfig;
 
 const SESSION: SessionInfo = {

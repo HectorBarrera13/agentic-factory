@@ -90,9 +90,21 @@ def latest_ok() -> tuple[str, str] | None:
     return str(best["provider"]), str(best["model"])
 
 
+def options_supported(provider: str, model: str) -> dict[str, bool]:
+    """Opciones probadas con el modelo: True = la acepto, False = la rechazo."""
+    hit = result(provider, model) or {}
+    out = dict(hit.get("options_supported") or {})
+    if "temperature" not in out and hit.get("temperature_supported") is not None:
+        out["temperature"] = bool(hit["temperature_supported"])  # resultados anteriores
+    return out
+
+
+def unsupported_options(provider: str, model: str) -> set[str]:
+    return {k for k, ok in options_supported(provider, model).items() if ok is False}
+
+
 def temperature_supported(provider: str, model: str) -> bool | None:
-    hit = result(provider, model)
-    return None if hit is None else hit.get("temperature_supported")
+    return options_supported(provider, model).get("temperature")
 
 
 _SECRET_RE = re.compile(r"\b(sk-[A-Za-z0-9_-]{4}|AIza[0-9A-Za-z_-]{4})[0-9A-Za-z_*.-]{4,}")
@@ -112,11 +124,7 @@ _RULES = drivers.error_markers()
 
 
 def is_temperature_error(text: str) -> bool:
-    t = text.lower()
-    return "temperature" in t and any(
-        m in t for m in ("unsupported", "not support", "does not support", "only the default",
-                         "deprecated", "not allowed", "invalid")
-    )
+    return drivers.options.temperature(2.0).rejected_by(text)
 
 
 def classify(exc: BaseException) -> str:
@@ -130,7 +138,7 @@ def classify(exc: BaseException) -> str:
 
 
 # ---------------------------------------------------------------- ejecucion
-def _run_once(llm, temperature: float | None) -> bool:
+def _run_once(llm, config) -> bool:
     """Devuelve True si el modelo llamo a la tool. Propaga errores del proveedor."""
     from google.adk.agents.llm_agent import LlmAgent
     from google.adk.runners import InMemoryRunner
@@ -147,9 +155,6 @@ def _run_once(llm, temperature: float | None) -> bool:
         called["n"] += 1
         return {"pong": True}
 
-    config = types.GenerateContentConfig(
-        **({} if temperature is None else {"temperature": temperature})
-    )
     agent = LlmAgent(name="ModelProbe", model=llm, instruction=PROMPT, tools=[ping],
                      generate_content_config=config)
 
@@ -170,30 +175,48 @@ def _run_once(llm, temperature: float | None) -> bool:
     return called["n"] > 0
 
 
-def probe(provider: str, model: str, llm=None, temperature: float | None = 0.2) -> dict:
-    """Prueba (proveedor, modelo) y guarda el resultado. `llm` inyectable en tests."""
+def probe(provider: str, model: str, llm=None, temperature: float | None = 0.2,
+          options: dict | None = None) -> dict:
+    """Prueba (proveedor, modelo) y guarda el resultado. `llm` inyectable en tests.
+
+    Envia las opciones por defecto del driver (y `options` encima); `temperature=None` la
+    quita. Si el proveedor rechaza una opcion, se reintenta sin ella y queda marcada como no
+    admitida por ese modelo (los agentes dejaran de enviarla)."""
     from .models import build_llm
 
+    driver = drivers.get(provider)
+    asked = {**(options or {})}
+    if temperature is not None:
+        asked.setdefault("temperature", temperature)
+    effective = driver.resolve(asked).effective
+    if temperature is None:
+        effective.pop("temperature", None)
     _mark(provider, model, True)
     try:
-        return _probe(provider, model, llm, temperature, build_llm)
+        return _probe(provider, model, llm, effective, build_llm)
     finally:
         _mark(provider, model, False)
 
 
-def _probe(provider, model, llm, temperature, build_llm) -> dict:
+def _probe(provider, model, llm, effective, build_llm) -> dict:
     started = time.time()
-    temp_ok: bool | None = None if temperature is None else True
-    responded = False  # solo si el modelo contesto sabemos algo de su temperatura
+    driver = drivers.get(provider)
+    sending = dict(effective)
+    tested = {k: True for k in sending}
+    responded = False  # solo si el modelo contesto sabemos algo de sus opciones
     try:
-        llm = llm if llm is not None else build_llm(provider, model)
-        try:
-            called = _run_once(llm, temperature)
-        except Exception as exc:  # noqa: BLE001 - se clasifica para la UI
-            if temperature is None or not is_temperature_error(str(exc)):
-                raise
-            temp_ok = False
-            called = _run_once(llm, None)
+        llm = llm if llm is not None else build_llm(provider, model, sending)
+        while True:
+            try:
+                called = _run_once(llm, driver.request_config(sending))
+                break
+            except Exception as exc:  # noqa: BLE001 - se clasifica para la UI
+                rejected = next((k for k in sending
+                                 if (o := driver.option(k)) and o.rejected_by(str(exc))), None)
+                if rejected is None:
+                    raise
+                tested[rejected] = False
+                sending.pop(rejected)
         responded = True
         status, message = ("OK", "responde y usa tools") if called else (
             "NO_TOOLS", "respondio sin llamar a la tool: no sirve para los agentes")
@@ -205,12 +228,14 @@ def _probe(provider, model, llm, temperature, build_llm) -> dict:
         status, message = "ERROR", f"sin respuesta en {int(TIMEOUT)} s"
     except Exception as exc:  # noqa: BLE001
         status, message = classify(exc), f"{type(exc).__name__}: {str(exc)[:300]}"
+    supported = tested if responded else {}
     outcome = {
         "provider": provider,
         "model": model,
         "status": status,
         "message": redact(message, provider),
-        "temperature_supported": temp_ok if responded else None,
+        "temperature_supported": supported.get("temperature"),
+        "options_supported": supported,
         "at": time.time(),
         "seconds": round(time.time() - started, 1),
     }
@@ -233,7 +258,8 @@ def record_runtime_failure(provider: str, model: str, phase: str, exc: BaseExcep
             f"{type(exc).__name__}: {str(exc)[:240]}",
             provider,
         ),
-        "temperature_supported": (result(provider, model) or {}).get("temperature_supported"),
+        "temperature_supported": temperature_supported(provider, model),
+        "options_supported": options_supported(provider, model),
         "source": "run",
         "at": time.time(),
         "seconds": 0,

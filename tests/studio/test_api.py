@@ -595,7 +595,7 @@ def test_probe_endpoint_and_probes_listing(client, monkeypatch):
             yield LlmResponse(content=types.Content(role="model",
                                                     parts=[types.Part(function_call=call)]))
 
-    monkeypatch.setattr(models, "build_llm", lambda p, m: ToolLlm())
+    monkeypatch.setattr(models, "build_llm", lambda p, m, options=None: ToolLlm())
     r = client.post("/api/models/probe", json={"provider": "ollama", "model": "llama3"})
     assert r.status_code == 200 and r.json()["status"] == "OK"
     listing = client.get("/api/models/probes").json()

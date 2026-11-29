@@ -23,7 +23,36 @@ export interface AgentOverride {
   /** null = hereda (el acceso del default si es la misma empresa; si no, API) */
   access?: Access | null;
   model?: string | null;
-  temperature?: number | null;
+  /** solo las que cambian; cada clave ausente o null hereda la de `agents.options` */
+  options?: Record<string, OptionValue | null> | null;
+}
+
+export type OptionValue = boolean | number | string;
+
+/** Opcion de modelo que declara el driver (la UI la dibuja segun `kind`). */
+export interface OptionSpec {
+  key: string;
+  label: string;
+  kind: "number" | "choice" | "bool";
+  /** valor si nadie lo elige; null = no se envia */
+  default: OptionValue | null;
+  help: string;
+  min?: number | null;
+  max?: number | null;
+  step?: number | null;
+  presets?: { label: string; value: number }[];
+  choices?: { value: string; label: string }[];
+  /** valor de una opcion `choice` que significa "no enviar nada" */
+  unset?: string | null;
+}
+
+/** Si `when` cumple `op value`, `disables` no se envia (con su motivo). */
+export interface OptionRule {
+  when: string;
+  op: "==" | "!=";
+  value: OptionValue;
+  disables: string;
+  reason: string;
 }
 
 export interface ProviderStatus {
@@ -42,6 +71,8 @@ export interface ApiAccess {
   status: ProviderStatus;
   /** tiene la clave (o la URL) minima para usarse */
   configured: boolean;
+  options: OptionSpec[];
+  rules: OptionRule[];
 }
 
 export interface CliAccess {
@@ -51,6 +82,8 @@ export interface CliAccess {
   description: string;
   /** el ejecutable esta en el PATH */
   found: boolean;
+  options: OptionSpec[];
+  rules: OptionRule[];
 }
 
 export interface ProviderInfo {
@@ -92,6 +125,8 @@ export interface ProbeResult {
   status: ProbeStatus;
   message: string;
   temperature_supported: boolean | null;
+  /** opciones probadas con el modelo: true = la acepto, false = la rechazo */
+  options_supported?: Record<string, boolean>;
   at: number;
   seconds: number;
   /** "run": el resultado viene de una fase real que agoto la cuota, no de la prueba. */
@@ -141,7 +176,8 @@ export interface ProjectConfig {
     provider: ProviderId;
     access: Access;
     model: string;
-    temperature: number;
+    /** opciones del modelo (temperatura, esfuerzo...); las declara el driver */
+    options: Record<string, OptionValue>;
     roles: Record<string, AgentOverride>;
   };
   limits: { verify_rounds: number; review_rounds: number; clarification_rounds: number; attempts: number };

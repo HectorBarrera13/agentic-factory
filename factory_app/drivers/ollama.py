@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
-from .base import LITELLM_TRANSIENT, Credentials, Driver, Http, LlmSpec, lite_llm, require_url
+from .base import (
+    LITELLM_TRANSIENT,
+    Credentials,
+    Driver,
+    Http,
+    LlmSpec,
+    Options,
+    lite_llm,
+    require_url,
+)
+from .options import temperature
 
 
-def build(model: str, creds: Credentials) -> LlmSpec:
+def build(model: str, creds: Credentials, options: Options) -> LlmSpec:
     cls = lite_llm("ollama")
     url = require_url("ollama", creds)
     return cls, {"model": f"ollama_chat/{model}", "api_base": url, "num_retries": 0}
@@ -23,7 +33,7 @@ DRIVER = Driver(
     build=build,
     fetch_models=fetch_models,
     needs_url=True,
-    temperature_range=(0.0, 2.0),
+    options=(temperature(2.0),),
     url_var="OLLAMA_HOST",
     default_url="http://localhost:11434",
     transient_markers=LITELLM_TRANSIENT,

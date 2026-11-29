@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
-from .base import LITELLM_TRANSIENT, Credentials, Driver, Http, LlmSpec, lite_llm, require_url
+from .base import (
+    LITELLM_TRANSIENT,
+    Credentials,
+    Driver,
+    Http,
+    LlmSpec,
+    Options,
+    lite_llm,
+    require_url,
+)
+from .options import temperature
 
 
 def _v1(url: str) -> str:
     return url if url.endswith("/v1") else f"{url}/v1"
 
 
-def build(model: str, creds: Credentials) -> LlmSpec:
+def build(model: str, creds: Credentials, options: Options) -> LlmSpec:
     cls = lite_llm("openai_compatible")
     url = require_url("openai_compatible", creds)
     return cls, {"model": f"openai/{model}", "api_base": _v1(url),
@@ -31,7 +41,7 @@ DRIVER = Driver(
     build=build,
     fetch_models=fetch_models,
     needs_url=True,
-    temperature_range=(0.0, 2.0),
+    options=(temperature(2.0),),
     key_vars=("OPENAI_COMPATIBLE_API_KEY",),
     url_var="OPENAI_COMPATIBLE_BASE_URL",
     transient_markers=LITELLM_TRANSIENT,

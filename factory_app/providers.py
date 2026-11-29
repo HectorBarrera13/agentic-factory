@@ -139,9 +139,10 @@ def test_connection(provider: str) -> dict:
 
 def effective_temperature(provider: str, value: float | None,
                           supported: bool | None = True) -> float | None:
-    """Temperatura que realmente se envia: recortada al rango nativo del proveedor, o
-    None (no se envia) si el probe detecto que el modelo no la acepta."""
-    if value is None or supported is False or not info(provider).sends_temperature:
-        return None  # p. ej. el CLI de Claude no expone temperatura
-    lo, hi = info(provider).temperature_range
-    return min(max(float(value), lo), hi)
+    """Temperatura que realmente se envia (la resuelve el driver): recortada al rango nativo,
+    o None si el proveedor no la expone o el probe detecto que el modelo no la acepta."""
+    if value is None:
+        return None
+    unsupported = {"temperature"} if supported is False else set()
+    return info(provider).resolve({"temperature": value}, unsupported).effective.get(
+        "temperature")

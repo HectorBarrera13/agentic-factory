@@ -3,12 +3,13 @@ driver `claude_cli`."""
 
 from __future__ import annotations
 
-from .base import Credentials, Driver, Http, LlmSpec, factory_error, missing_package
+from .base import Credentials, Driver, Http, LlmSpec, Options, factory_error, missing_package
+from .options import temperature
 
 MODELS_URL = "https://api.anthropic.com/v1/models"
 
 
-def build(model: str, creds: Credentials) -> LlmSpec:
+def build(model: str, creds: Credentials, options: Options) -> LlmSpec:
     try:
         from google.adk.models.anthropic_llm import AnthropicLlm
     except ImportError as exc:  # pragma: no cover - depende del entorno
@@ -45,7 +46,7 @@ DRIVER = Driver(
     build=build,
     fetch_models=fetch_models,
     needs_key=True,
-    temperature_range=(0.0, 1.0),
+    options=(temperature(1.0),),
     key_vars=("ANTHROPIC_API_KEY",),
     cli_variant="claude_cli",
     # RateLimitError lo cubren los textos genericos; 529 = overloaded

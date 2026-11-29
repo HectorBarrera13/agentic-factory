@@ -218,7 +218,13 @@ def _api_access(pid: str) -> dict:
         "default_url": credentials.DEFAULT_URLS.get(pid),
         "status": status,
         "configured": status["has_key"] if info.needs_key else bool(status["url"]),
+        **_option_specs(info),
     }
+
+
+def _option_specs(info) -> dict:
+    """Opciones que declara el driver de un acceso (la UI las dibuja sin saber de proveedores)."""
+    return {"options": [o.spec() for o in info.options], "rules": [r.spec() for r in info.rules]}
 
 
 def _provider_list() -> list[dict]:
@@ -234,12 +240,13 @@ def _provider_list() -> list[dict]:
         if info.cli_variant:
             variant = providers.PROVIDERS[info.cli_variant]
             cli = {"id": variant.id, "label": variant.label,
-                   "description": variant.description, "found": providers.cli_found(pid)}
+                   "description": variant.description, "found": providers.cli_found(pid),
+                   **_option_specs(variant)}
         out.append({
             "id": pid,
             "label": info.label,
             "description": info.description,
-            "temperature_range": list(info.temperature_range),
+            "temperature_range": list(info.temperature_range or (0.0, 2.0)),
             "access": {"api": api, "cli": cli},
             "available": api["configured"] or bool(cli and cli["found"]),
             # compatibilidad: campos planos de la API
@@ -396,7 +403,7 @@ def create_app(
             "role_catalog": list(ROLE_CATALOG),
             "providers": [
                 {"id": pid, "label": info.label,
-                 "temperature_range": list(info.temperature_range)}
+                 "temperature_range": list(info.temperature_range or (0.0, 2.0))}
                 for pid, info in providers.PROVIDERS.items() if not info.variant_of
             ],
             "defaults": ProjectConfig().model_dump(),

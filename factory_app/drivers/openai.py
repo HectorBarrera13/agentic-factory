@@ -2,7 +2,17 @@
 
 from __future__ import annotations
 
-from .base import LITELLM_TRANSIENT, Credentials, Driver, Http, LlmSpec, factory_error, lite_llm
+from .base import (
+    LITELLM_TRANSIENT,
+    Credentials,
+    Driver,
+    Http,
+    LlmSpec,
+    Options,
+    factory_error,
+    lite_llm,
+)
+from .options import temperature
 
 MODELS_URL = "https://api.openai.com/v1/models"
 # Modelos de OpenAI que no sirven para agentes de texto.
@@ -10,7 +20,7 @@ EXCLUDE = ("embedding", "tts", "whisper", "dall-e", "image", "moderation", "real
            "audio", "transcribe", "search", "davinci", "babbage", "sora")
 
 
-def build(model: str, creds: Credentials) -> LlmSpec:
+def build(model: str, creds: Credentials, options: Options) -> LlmSpec:
     cls = lite_llm("openai")
     if not creds.key:
         raise factory_error("falta la API key de OpenAI (Ajustes > Proveedores)")
@@ -33,7 +43,7 @@ DRIVER = Driver(
     build=build,
     fetch_models=fetch_models,
     needs_key=True,
-    temperature_range=(0.0, 2.0),
+    options=(temperature(2.0),),
     key_vars=("OPENAI_API_KEY",),
     transient_markers=LITELLM_TRANSIENT,
     error_markers={"INVALID_KEY": ("invalid_api_key", "incorrect api key"),

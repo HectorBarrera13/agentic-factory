@@ -20,9 +20,10 @@ import {
 import {
   api,
   errorMessage,
-  probeKey,
   roleLabel,
+  type Access,
   type AgentOverride,
+  type OptionValue,
   type Probes,
   type Profile,
   type ProjectConfig,
@@ -31,15 +32,14 @@ import {
 } from "@/lib/api";
 import { useApp, useLoad } from "@/lib/app-state";
 import { RoleIcon } from "@/lib/roles";
-import { accessReady, roleAccess, runtimeId } from "@/lib/providers";
+import { accessOptions, accessReady, keepDeclared, optionsSupported, roleAccess, runtimeId } from "@/lib/providers";
 import { ModelPicker, resetModelCache } from "./ModelPicker";
+import { OptionsFields } from "./OptionsFields";
 import { ProvidersPanel } from "./ProvidersPanel";
 import { AccessSelect, DefaultAgentFields, ProviderSelect } from "./ProviderSelect";
-import { TemperatureField } from "./TemperatureField";
 import { VerifyEditor } from "./VerifyEditor";
 
 const DEFAULT_CATALOG = ["product owner", "tech lead", "human reviewer", "reviewer", "release manager"];
-const FALLBACK_RANGE: [number, number] = [0, 2];
 
 const ROLE_LABEL: Record<string, string> = {
   intake: "Intake",
@@ -493,12 +493,12 @@ function AgentsPanel({
   providersVersion: number;
 }) {
   const a = draft.agents;
-  const range = (id: ProviderId): [number, number] => providers.find((p) => p.id === id)?.temperature_range ?? FALLBACK_RANGE;
-  const supported = (provider: string, model: string) => probes?.items[probeKey(provider, model)]?.temperature_supported;
   const info = (id: ProviderId) => providers.find((p) => p.id === id);
   const defaultInfo = info(a.provider);
   const defaultAccessValue = a.access ?? "api";
   const defaultRuntime = runtimeId(a.provider, defaultAccessValue, providers);
+  const defaultSpec = accessOptions(defaultInfo, defaultAccessValue);
+  const defaultOptions = a.options ?? {};
 
   return (
     <>
@@ -521,15 +521,21 @@ function AgentsPanel({
             labels={{ provider: "Proveedor por defecto", access: "Acceso por defecto", model: "Modelo por defecto" }}
             providersVersion={providersVersion}
           />
-          <Field label="Temperatura por defecto" hint="Baja = respuestas más estables; los roles de la fábrica son deterministas.">
-            <TemperatureField
-              label="Temperatura por defecto"
-              value={a.temperature}
-              onChange={(v) => patch((c) => (c.agents.temperature = v ?? 0.2))}
-              range={range(a.provider)}
-              supported={supported(defaultRuntime, a.model)}
-            />
-          </Field>
+          <OptionsFields
+            labelSuffix="por defecto"
+            specs={defaultSpec.options}
+            rules={defaultSpec.rules}
+            values={defaultOptions}
+            onChange={(key, v) =>
+              patch((c) => {
+                const next = { ...(c.agents.options ?? {}) };
+                if (v === null) delete next[key];
+                else next[key] = v;
+                c.agents.options = next;
+              })
+            }
+            supported={optionsSupported(probes, defaultRuntime, a.model)}
+          />
         </div>
       </Card>
       <Card>
@@ -542,12 +548,21 @@ function AgentsPanel({
             const runtime = runtimeId(provider, access, providers);
             const ownModel = runtime !== defaultRuntime; // otro proveedor o acceso: su modelo
             const model = o.model || (ownModel ? "" : a.model);
+            const spec = accessOptions(info(provider), access);
+            // lo que heredaria cada opcion: el default del driver y encima las por defecto
+            const inherited: Record<string, OptionValue> = {
+              ...Object.fromEntries(spec.options.filter((x) => x.default !== null).map((x) => [x.key, x.default as OptionValue])),
+              ...defaultOptions,
+            };
+            const specFor = (vendor: ProviderId, acc: Access) => accessOptions(info(vendor), acc).options;
             const set = (p: AgentOverride) =>
               patch((c) => {
                 const next = { ...(c.agents.roles[role] ?? {}), ...p };
                 if (next.provider === c.agents.provider) next.provider = null;
                 if (next.access && next.access === roleAccess(c.agents, { ...next, access: null })) next.access = null;
-                const empty = !next.provider && !next.access && !next.model && (next.temperature === null || next.temperature === undefined);
+                const opts = Object.fromEntries(Object.entries(next.options ?? {}).filter(([, v]) => v !== null && v !== undefined));
+                next.options = Object.keys(opts).length ? opts : null;
+                const empty = !next.provider && !next.access && !next.model && !next.options;
                 if (empty) delete c.agents.roles[role];
                 else c.agents.roles[role] = next;
               });
@@ -566,9 +581,16 @@ function AgentsPanel({
                         inherit={`Hereda · ${defaultInfo?.label ?? a.provider}`}
                         inherited={a.provider}
                         providers={providers}
-                        onChange={(v) =>
-                          set({ provider: v || null, access: null, model: v && v !== a.provider ? null : o.model ?? null })
-                        }
+                        onChange={(v) => {
+                          const vendor = (v || a.provider) as ProviderId;
+                          const acc = roleAccess(a, { ...o, provider: v || null, access: null });
+                          set({
+                            provider: v || null,
+                            access: null,
+                            model: v && v !== a.provider ? null : o.model ?? null,
+                            options: keepDeclared(o.options, specFor(vendor, acc)),
+                          });
+                        }}
                       />
                     </div>
                     <AccessSelect
@@ -576,7 +598,7 @@ function AgentsPanel({
                       provider={info(provider)}
                       value={access}
                       inherited={!o.access}
-                      onChange={(v) => v !== access && set({ access: v, model: null })}
+                      onChange={(v) => v !== access && set({ access: v, model: null, options: keepDeclared(o.options, specFor(provider, v)) })}
                     />
                   </div>
                   <ModelPicker
@@ -589,17 +611,16 @@ function AgentsPanel({
                     providersVersion={providersVersion}
                   />
                 </div>
-                <div className="grid grid-cols-[8rem_1fr] gap-3">
-                  <span className="pt-1 text-xs text-muted-foreground">Temperatura</span>
-                  <TemperatureField
-                    label={`Temperatura ${role}`}
-                    value={o.temperature ?? null}
-                    inherited={a.temperature}
-                    onChange={(v) => set({ temperature: v })}
-                    range={range(provider)}
-                    supported={model ? supported(runtime, model) : undefined}
-                  />
-                </div>
+                <OptionsFields
+                  layout="row"
+                  labelSuffix={role}
+                  specs={spec.options}
+                  rules={spec.rules}
+                  values={o.options ?? {}}
+                  inherited={inherited}
+                  onChange={(key, v) => set({ options: { ...(o.options ?? {}), [key]: v } })}
+                  supported={model ? optionsSupported(probes, runtime, model) : {}}
+                />
               </div>
             );
           })}

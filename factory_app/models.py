@@ -18,7 +18,9 @@ del orquestador queda para lo que ese reintento no resuelve.
 from __future__ import annotations
 
 import types
+from collections.abc import Mapping
 from functools import cache
+from typing import Any
 
 from . import credentials, drivers
 
@@ -30,12 +32,14 @@ def _retrying(cls: type) -> type:
     return types.new_class(f"Retrying{cls.__name__}", (RequestRetry, cls))
 
 
-def build_llm(provider: str, model: str):
-    """LLM de ADK del driver del proveedor, envuelto en el reintento por peticion."""
+def build_llm(provider: str, model: str, options: Mapping[str, Any] | None = None):
+    """LLM de ADK del driver del proveedor, envuelto en el reintento por peticion.
+    `options`: opciones ya resueltas (las que el driver traduce al construir, p. ej. flags
+    del CLI); las de la peticion van en `Driver.request_config`."""
     driver = drivers.get(provider)  # FactoryError si no existe
     if not model or not model.strip():
         raise drivers.factory_error(f"falta el modelo para el proveedor {provider}")
     credentials.apply_to_env()
     creds = drivers.Credentials(credentials.get_key(provider), credentials.get_url(provider))
-    cls, kwargs = driver.build(model, creds)
+    cls, kwargs = driver.build(model, creds, options or {})
     return _retrying(cls)(**kwargs)
