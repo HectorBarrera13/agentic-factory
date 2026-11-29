@@ -8,7 +8,7 @@ import {
   type ModelEntry,
   type ProbeResult,
   type Probes,
-  type ProviderId,
+  type RuntimeProviderId,
 } from "@/lib/api";
 
 interface ModelList {
@@ -17,9 +17,9 @@ interface ModelList {
 }
 
 // Una carga por proveedor y sesion de la pagina (el backend tambien cachea 10 min).
-const cache = new Map<ProviderId, Promise<ModelList>>();
+const cache = new Map<RuntimeProviderId, Promise<ModelList>>();
 
-function fetchModels(provider: ProviderId, refresh = false): Promise<ModelList> {
+function fetchModels(provider: RuntimeProviderId, refresh = false): Promise<ModelList> {
   if (refresh || !cache.has(provider)) {
     const p = api
       .providerModels(provider, refresh)
@@ -34,7 +34,7 @@ export function resetModelCache() {
   cache.clear();
 }
 
-export function useModels(provider: ProviderId, version = 0) {
+export function useModels(provider: RuntimeProviderId, version = 0) {
   const [state, setState] = React.useState<ModelList & { loading: boolean }>({ items: [], error: null, loading: true });
   const load = React.useCallback(
     (refresh: boolean) => {
@@ -85,7 +85,7 @@ export function ModelPicker({
   label,
   providersVersion = 0,
 }: {
-  provider: ProviderId;
+  provider: RuntimeProviderId;
   /** "" = hereda (cuando hay placeholder) */
   value: string;
   onChange: (v: string) => void;

@@ -502,8 +502,9 @@ def test_profiles_only_accept_catalog_roles(client):
     meta = client.get("/api/meta").json()
     assert meta["role_catalog"] == ["product owner", "tech lead", "human reviewer", "reviewer",
                                     "release manager"]
+    # empresas: el CLI de Claude es el acceso "cli" de Anthropic, no un proveedor aparte
     assert {p["id"] for p in meta["providers"]} == {"gemini", "anthropic", "openai", "ollama",
-                                                    "openai_compatible", "claude_cli"}
+                                                    "openai_compatible"}
 
 
 def test_old_profiles_with_unknown_roles_load_as_incomplete(client, tmp_path):
@@ -687,7 +688,8 @@ def test_new_projects_propose_the_last_model_that_passed_the_probe(client, tmp_p
     out = client.post("/api/projects/detect", json={"path": str(other)}).json()
     assert (out["config"]["agents"]["provider"], out["config"]["agents"]["model"]) == \
         ("openai", "gpt-x")
-    assert out["suggested_model"] == {"provider": "openai", "model": "gpt-x"}
+    assert out["suggested_model"] == {"provider": "openai", "access": "api",
+                                    "model": "gpt-x"}
 
 
 def test_browse_returns_the_folder_chosen_in_the_native_dialog(client, monkeypatch, tmp_path):
@@ -731,3 +733,23 @@ def test_startup_opens_the_last_project_that_still_exists(tmp_path):
     store.add_recent(gone)
     gone.rmdir()
     assert last_project(store) == keep
+
+
+def test_providers_are_listed_by_vendor_with_their_api_and_cli_access(client, monkeypatch):
+    from factory_app import providers
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(providers.shutil, "which", lambda cmd: "/bin/claude")
+    items = {p["id"]: p for p in client.get("/api/providers").json()["items"]}
+    assert "claude_cli" not in items  # el CLI cuelga de su empresa
+    anthropic = items["anthropic"]
+    assert anthropic["access"]["api"]["configured"] is False
+    assert anthropic["access"]["cli"]["id"] == "claude_cli"
+    assert anthropic["access"]["cli"]["found"] is True
+    assert anthropic["available"] is True  # basta con uno de los accesos
+    assert items["gemini"]["access"]["cli"] is None
+    monkeypatch.setattr(providers.shutil, "which", lambda cmd: None)
+    again = {p["id"]: p for p in client.get("/api/providers").json()["items"]}
+    assert again["anthropic"]["available"] is False
+    # el acceso CLI se sigue probando por su id de ejecucion
+    assert client.post("/api/providers/claude_cli/test").json()["ok"] is False

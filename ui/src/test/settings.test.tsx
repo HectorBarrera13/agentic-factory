@@ -5,22 +5,28 @@ import { ModelPicker, resetModelCache } from "@/features/settings/ModelPicker";
 import { ProvidersPanel } from "@/features/settings/ProvidersPanel";
 import { RoleChips } from "@/features/settings/SettingsView";
 import { TemperatureField } from "@/features/settings/TemperatureField";
-import { api, type Probes, type ProviderInfo, type ProviderStatus } from "@/lib/api";
+import { api, type CliAccess, type Probes, type ProviderInfo, type ProviderStatus } from "@/lib/api";
 
 const none: ProviderStatus = { has_key: false, key_source: "none", last4: null, url: null, url_source: "none" };
 
-const provider = (over: Partial<ProviderInfo>): ProviderInfo => ({
-  id: "anthropic",
-  label: "Anthropic",
-  description: "Modelos Claude",
-  needs_key: true,
-  needs_url: false,
-  key_optional: false,
-  temperature_range: [0, 1],
-  default_url: null,
-  status: none,
-  ...over,
-});
+const provider = (over: Partial<ProviderInfo> & { cli?: CliAccess | null }): ProviderInfo => {
+  const { cli = null, ...rest } = over;
+  const base = {
+    id: "anthropic" as const,
+    label: "Anthropic",
+    description: "Modelos Claude",
+    needs_key: true,
+    needs_url: false,
+    key_optional: false,
+    temperature_range: [0, 1] as [number, number],
+    default_url: null,
+    status: none,
+    ...rest,
+  };
+  const configured = base.needs_key ? base.status.has_key : Boolean(base.status.url);
+  const api = { needs_key: base.needs_key, needs_url: base.needs_url, key_optional: base.key_optional, default_url: base.default_url, status: base.status, configured };
+  return { ...base, access: { api, cli }, available: configured || Boolean(cli?.found) };
+};
 
 const PROVIDERS: ProviderInfo[] = [
   provider({ id: "gemini", label: "Google Gemini", temperature_range: [0, 2], status: { ...none, has_key: true, key_source: "env", last4: "9xyz" } }),

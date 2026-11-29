@@ -57,7 +57,7 @@ function ActivityBar() {
           onClick={() => setView(item.id)}
           className={cn(
             "relative flex h-11 w-11 flex-col items-center justify-center gap-0.5 rounded-lg text-muted-foreground transition-[color,background-color,transform] duration-150 hover:bg-accent hover:text-foreground active:scale-95 [&_svg]:size-5 [&_svg]:transition-transform",
-            view === item.id && "bg-primary/12 text-primary [&_svg]:scale-110",
+            view === item.id && "bg-selected text-primary [&_svg]:scale-110",
           )}
         >
           {item.icon}

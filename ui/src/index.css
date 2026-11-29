@@ -17,6 +17,9 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--foreground);
+  /* elemento elegido (nav, lista, opcion): fondo tintado + anillo; mas marcado en claro */
+  --color-selected: var(--selected);
+  --color-selected-ring: var(--selected-ring);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -51,7 +54,10 @@
   --secondary: #e5e8f0;
   --muted: #eceef4;
   --muted-foreground: #4f5668;
-  --accent: #dce1ec;
+  /* hover: un escalon visible sobre fondo y sidebar */
+  --accent: #d3d9e6;
+  --selected: color-mix(in srgb, var(--primary) 17%, transparent);
+  --selected-ring: color-mix(in srgb, var(--primary) 50%, transparent);
   --border: #d8dce6;
   --input: #c4cad8;
   --ring: #6366f1;
@@ -86,6 +92,8 @@
   --muted: #161a27;
   --muted-foreground: #9097ab;
   --accent: #1d2233;
+  --selected: color-mix(in srgb, var(--primary) 14%, transparent);
+  --selected-ring: color-mix(in srgb, var(--primary) 40%, transparent);
   --border: #232839;
   --input: #2b3145;
   --ring: #8b85ff;

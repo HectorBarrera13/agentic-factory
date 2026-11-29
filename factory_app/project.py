@@ -37,9 +37,37 @@ DEFAULT_GATE_ROLES: dict[str, list[str]] = {
 
 # Catalogo cerrado de roles humanos que pueden firmar (perfiles y gates eligen de aqui).
 ROLE_CATALOG = ("product owner", "tech lead", "human reviewer", "reviewer", "release manager")
-# Proveedores de modelos (ver factory_app/providers.py).
-PROVIDER_IDS = ("gemini", "anthropic", "openai", "ollama", "openai_compatible", "claude_cli")
-ProviderId = Literal["gemini", "anthropic", "openai", "ollama", "openai_compatible", "claude_cli"]
+# Proveedores de modelos por EMPRESA (ver factory_app/providers.py). Cada uno se usa por API;
+# los que ademas tienen un CLI (suscripcion) lo eligen con `access = "cli"`.
+PROVIDER_IDS = ("gemini", "anthropic", "openai", "ollama", "openai_compatible")
+ProviderId = Literal["gemini", "anthropic", "openai", "ollama", "openai_compatible"]
+Access = Literal["api", "cli"]
+# empresa -> id de ejecucion de su CLI (models.build_llm, providers, probe, sesiones)
+CLI_VARIANTS = {"anthropic": "claude_cli"}
+# configs anteriores guardaban el CLI como proveedor propio
+LEGACY_CLI_IDS = {cli: vendor for vendor, cli in CLI_VARIANTS.items()}
+
+
+def runtime_provider(provider: str, access: str | None) -> str:
+    """Id con el que se ejecuta un (proveedor, acceso): `claude_cli` para Anthropic por CLI."""
+    return CLI_VARIANTS[provider] if access == "cli" and provider in CLI_VARIANTS else provider
+
+
+def vendor_access(runtime: str) -> tuple[str, str]:
+    """Inverso de `runtime_provider`: `claude_cli` -> ("anthropic", "cli")."""
+    return (LEGACY_CLI_IDS[runtime], "cli") if runtime in LEGACY_CLI_IDS else (runtime, "api")
+
+
+def _legacy_cli(data: object) -> object:
+    """`provider = "claude_cli"` (formato anterior) -> anthropic + access cli."""
+    if isinstance(data, dict) and data.get("provider") in LEGACY_CLI_IDS:
+        data = {**data, "provider": LEGACY_CLI_IDS[data["provider"]], "access": "cli"}
+    return data
+
+
+def _check_access(provider: str | None, access: str | None, where: str) -> None:
+    if access == "cli" and provider is not None and provider not in CLI_VARIANTS:
+        raise ValueError(f"{where}: {provider!r} no tiene acceso por CLI (solo API)")
 
 # Lo que ningun agente escribe en ningun proyecto (ademas de `code.never_write`).
 ALWAYS_NEVER_WRITE = (".git", ".factory", ".env")
@@ -211,8 +239,11 @@ class Git(BaseModel):
 class AgentSettings(BaseModel):
     # None = hereda el valor por defecto de [agents]
     provider: ProviderId | None = None
+    access: Access | None = None
     model: str | None = None
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+
+    _legacy = model_validator(mode="before")(classmethod(lambda cls, data: _legacy_cli(data)))
 
     @field_validator("model")
     @classmethod
@@ -226,6 +257,7 @@ class AgentSettings(BaseModel):
 
 class Agents(BaseModel):
     provider: ProviderId = "gemini"
+    access: Access = "api"
     model: str = "gemini-3.8-flash"
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     roles: dict[str, AgentSettings] = Field(default_factory=dict)
@@ -238,11 +270,17 @@ class Agents(BaseModel):
             raise ValueError("nombre de modelo vacio o con espacios")
         return v
 
+    _legacy = model_validator(mode="before")(classmethod(lambda cls, data: _legacy_cli(data)))
+
     @model_validator(mode="after")
     def _override_needs_model(self) -> Agents:
+        _check_access(self.provider, self.access, "agentes")
         for role, s in self.roles.items():
-            if s.provider and s.provider != self.provider and not s.model:
-                raise ValueError(f"el agente {role!r} cambia de proveedor: elige tambien su modelo")
+            _check_access(s.provider or self.provider, s.access, f"agente {role!r}")
+            changes = s.provider and s.provider != self.provider
+            if (changes or self.access_for(role) != self.access) and not s.model:
+                raise ValueError(
+                    f"el agente {role!r} cambia de proveedor o acceso: elige tambien su modelo")
         return self
 
     @field_validator("roles")
@@ -253,8 +291,20 @@ class Agents(BaseModel):
             raise ValueError(f"roles de agente desconocidos: {unknown}")
         return v
 
-    def provider_for(self, role: str) -> str:
+    def vendor_for(self, role: str) -> str:
+        """Empresa del rol (gemini, anthropic, ...), sin distinguir API/CLI."""
         return (self.roles.get(role) or AgentSettings()).provider or self.provider
+
+    def access_for(self, role: str) -> str:
+        """API o CLI del rol: el suyo; si cambia de empresa sin elegir, API; si no, hereda."""
+        s = self.roles.get(role) or AgentSettings()
+        if s.access:
+            return s.access
+        return "api" if s.provider and s.provider != self.provider else self.access
+
+    def provider_for(self, role: str) -> str:
+        """Id de EJECUCION del rol (lo que usan build_llm, probe y la actividad)."""
+        return runtime_provider(self.vendor_for(role), self.access_for(role))
 
     def model_for(self, role: str) -> str:
         override = (self.roles.get(role) or AgentSettings()).model

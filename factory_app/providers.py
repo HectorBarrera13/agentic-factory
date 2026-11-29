@@ -27,13 +27,17 @@ class ProviderInfo:
     temperature_range: tuple[float, float]
     description: str
     cli: bool = False  # LLM servido por un CLI local con sesion iniciada (sin clave/URL)
+    cli_variant: str | None = None  # empresa con CLI: id de ejecucion de ese acceso
+    variant_of: str | None = None  # acceso CLI de una empresa (no se lista aparte)
+    cli_command: str | None = None  # ejecutable del CLI
 
 
 PROVIDERS: dict[str, ProviderInfo] = {
     "gemini": ProviderInfo("gemini", "Google Gemini", True, False, (0.0, 2.0),
                            "Gemini Developer API (Google AI Studio)."),
     "anthropic": ProviderInfo("anthropic", "Anthropic", True, False, (0.0, 1.0),
-                              "Modelos Claude por la API de Anthropic."),
+                              "Modelos Claude por la API de Anthropic o por el CLI de "
+                              "Claude Code (suscripción).", cli_variant="claude_cli"),
     "openai": ProviderInfo("openai", "OpenAI", True, False, (0.0, 2.0),
                            "Modelos GPT por la API de OpenAI."),
     "ollama": ProviderInfo("ollama", "Ollama (local)", False, True, (0.0, 2.0),
@@ -46,10 +50,19 @@ PROVIDERS: dict[str, ProviderInfo] = {
         "claude_cli", "Claude Code (CLI · suscripción)", False, False, (0.0, 1.0),
         "Usa tu suscripción de Claude por el CLI `claude` (sesión iniciada), sin API key. "
         "Prototipo: cada turno lanza `claude -p` sin herramientas propias.",
-        cli=True,
+        cli=True, variant_of="anthropic", cli_command="claude",
     ),
 }
 PROVIDER_IDS = tuple(PROVIDERS)
+# Empresas (lo que se elige en Ajustes); los accesos CLI cuelgan de su empresa.
+VENDOR_IDS = tuple(pid for pid, p in PROVIDERS.items() if not p.variant_of)
+
+
+def cli_found(provider: str) -> bool:
+    """El ejecutable del CLI (de la empresa o del propio acceso) esta en el PATH."""
+    p = info(provider)
+    cli = PROVIDERS[p.cli_variant] if p.cli_variant else p
+    return bool(cli.cli_command and shutil.which(cli.cli_command))
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 ANTHROPIC_URL = "https://api.anthropic.com/v1/models"

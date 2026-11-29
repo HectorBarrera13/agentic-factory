@@ -12,7 +12,9 @@ import {
   Field,
   Input,
   LoadingBlock,
+  ContextMenu,
   Menu,
+  type MenuItem,
   Textarea,
 } from "@/components/ui";
 import { api, errorMessage, type ChangeRequest, type RunSummary } from "@/lib/api";
@@ -108,7 +110,7 @@ export function FactoryView() {
               onClick={() => setFilter(id)}
               className={cn(
                 "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground",
-                filter === id && "bg-primary/12 text-primary hover:bg-primary/15 hover:text-primary",
+                filter === id && "bg-selected text-primary hover:bg-selected hover:text-primary",
               )}
             >
               {label}
@@ -234,7 +236,7 @@ function CrListItem({
       style={{ ["--i" as string]: index }}
       className={cn(
         "mb-0.5 flex w-full min-w-0 flex-col gap-1 rounded-md px-2.5 py-2 text-left transition-colors duration-150 hover:bg-accent",
-        selected && "bg-primary/10 ring-1 ring-primary/40 hover:bg-primary/15",
+        selected && "bg-selected ring-1 ring-selected-ring hover:bg-selected",
       )}
     >
       <div className="flex min-w-0 items-center justify-between gap-2">
@@ -270,43 +272,43 @@ function ArchivedItem({
   onRestore: () => void;
   onDelete: () => void;
 }) {
+  const actions: MenuItem[] = [
+    { label: "Restaurar", icon: <ArchiveRestore />, onSelect: onRestore },
+    { label: "Eliminar…", icon: <Trash2 />, danger: true, onSelect: onDelete },
+  ];
   return (
-    <div
-      style={{ ["--i" as string]: index }}
-      data-archived="true"
-      className="mb-0.5 flex min-w-0 items-start gap-1 rounded-md px-2.5 py-2 opacity-75 transition-[opacity,background-color] duration-150 hover:bg-accent hover:opacity-100 focus-within:opacity-100"
-    >
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 font-mono text-xs font-semibold">{cr.change_id}</span>
-          {cr.status ? (
-            <Badge tone={statusTone(cr.status)} title={statusLabel(cr.status)}>
-              <StatusIcon status={cr.status} />
-              {statusShort(cr.status)}
-            </Badge>
+    <ContextMenu label={`Acciones de ${cr.change_id}`} items={actions}>
+      <div
+        style={{ ["--i" as string]: index }}
+        data-archived="true"
+        className="mb-0.5 flex min-w-0 items-start gap-1 rounded-md px-2.5 py-2 opacity-75 transition-[opacity,background-color] duration-150 hover:bg-accent hover:opacity-100 focus-within:opacity-100"
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0 font-mono text-xs font-semibold">{cr.change_id}</span>
+            {cr.status ? (
+              <Badge tone={statusTone(cr.status)} title={statusLabel(cr.status)}>
+                <StatusIcon status={cr.status} />
+                {statusShort(cr.status)}
+              </Badge>
+            ) : null}
+          </div>
+          <p className="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground" title={cr.title}>
+            {cr.title}
+          </p>
+          {cr.archived_at ? (
+            <p className="mt-0.5 truncate text-[10px] text-muted-foreground" title={cr.archived_by ?? undefined}>
+              archivado {formatDate(cr.archived_at)}
+              {cr.archived_by ? ` · ${cr.archived_by}` : ""}
+            </p>
           ) : null}
         </div>
-        <p className="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground" title={cr.title}>
-          {cr.title}
-        </p>
-        {cr.archived_at ? (
-          <p className="mt-0.5 truncate text-[10px] text-muted-foreground" title={cr.archived_by ?? undefined}>
-            archivado {formatDate(cr.archived_at)}
-            {cr.archived_by ? ` · ${cr.archived_by}` : ""}
-          </p>
-        ) : null}
+        <Button size="icon" variant="ghost" onClick={onRestore} aria-label={`Restaurar ${cr.change_id}`} title={`Restaurar ${cr.change_id}`}>
+          <ArchiveRestore />
+        </Button>
+        <Menu label={`Más acciones de ${cr.change_id}`} items={actions} />
       </div>
-      <Button size="icon" variant="ghost" onClick={onRestore} aria-label={`Restaurar ${cr.change_id}`} title={`Restaurar ${cr.change_id}`}>
-        <ArchiveRestore />
-      </Button>
-      <Menu
-        label={`Más acciones de ${cr.change_id}`}
-        items={[
-          { label: "Restaurar", icon: <ArchiveRestore />, onSelect: onRestore },
-          { label: "Eliminar…", icon: <Trash2 />, danger: true, onSelect: onDelete },
-        ]}
-      />
-    </div>
+    </ContextMenu>
   );
 }
 

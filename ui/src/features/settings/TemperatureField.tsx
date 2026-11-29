@@ -41,7 +41,7 @@ export function TemperatureField({
       onClick={() => onChange(v)}
       className={cn(
         "rounded border px-1.5 py-0.5 text-[11px] transition-colors",
-        value !== null && Math.abs(shown - v) < 1e-9 ? "border-primary bg-primary/15 text-primary" : "border-border hover:bg-accent",
+        value !== null && Math.abs(shown - v) < 1e-9 ? "border-primary bg-selected text-primary" : "border-border hover:bg-accent",
       )}
     >
       {PRESETS.find((p) => p.value === v)?.label} {v}
