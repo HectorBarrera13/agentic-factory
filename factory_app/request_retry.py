@@ -46,7 +46,7 @@ class RequestRetry:
     async def generate_content_async(  # type: ignore[override]
         self, llm_request, stream: bool = False
     ) -> AsyncGenerator:
-        from .orchestrator import _is_transient, _retry_hint_seconds
+        from .errors import is_transient, retry_hint
 
         attempt = 0
         while True:
@@ -57,10 +57,10 @@ class RequestRetry:
                     yield response
                 return
             except Exception as exc:
-                hint = _retry_hint_seconds(exc)
+                hint = retry_hint(exc)
                 if (
                     produced
-                    or not _is_transient(exc)
+                    or not is_transient(exc)
                     or (hint is not None and hint > DAILY_QUOTA_HINT)
                     or attempt >= REQUEST_RETRIES
                 ):

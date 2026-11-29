@@ -25,7 +25,7 @@ from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 
-from . import cli_sessions, credentials, probe
+from . import cli_sessions, credentials, errors
 from .cli_protocol import (
     NEW_PHASE,
     CliLlmError,
@@ -37,9 +37,6 @@ from .cli_protocol import (
     response_schema,
     system_prompt,
 )
-
-# errores al reanudar que una sesion nueva no arreglaria: se propagan sin tirar la sesion
-KEEPS_SESSION = ("QUOTA", "INVALID_KEY")
 
 
 @dataclass(frozen=True)
@@ -198,7 +195,8 @@ class CliLlmBase(BaseLlm):
     ) -> AsyncGenerator[LlmResponse, None]:
         executable = self._executable()
         if not executable:
-            raise CliLlmError(f"no se encontro el ejecutable `{self.command}` en el PATH")
+            missing = CliLlmError(f"no se encontro el ejecutable `{self.command}` en el PATH")
+            raise errors.mark(missing, errors.ErrorKind.NO_CLI)
         turn = Turn.of(llm_request)
         binding = cli_sessions.current()
         async with self._transport(executable, turn, binding is not None) as transport:
@@ -211,7 +209,7 @@ class CliLlmBase(BaseLlm):
                 try:
                     result = await self._send(transport, plan)
                 except CliLlmError as exc:
-                    if plan.is_new or probe.classify(exc) in KEEPS_SESSION:
+                    if plan.is_new or errors.classify(exc) in errors.KEEPS_SESSION:
                         raise
                     # la sesion guardada ya no existe (o no se pudo reanudar): una nueva
                     plan = self.plan_session(None, turn.texts)

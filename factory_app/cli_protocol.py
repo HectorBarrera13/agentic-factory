@@ -38,8 +38,9 @@ Spawn = Callable[[list[str], str, str, dict, float], Awaitable[tuple[int, str, s
 
 
 class CliLlmError(RuntimeError):
-    """El CLI fallo o se salio del modo "modelo". El texto conserva el mensaje original para
-    que `_is_transient` / `probe.classify` reconozcan rate limits y limites de uso."""
+    """El CLI fallo o se salio del modo "modelo". Si quien la lanza sabe el tipo de fallo lo
+    anota con `errors.mark`; si no, el texto conserva el mensaje original para que
+    `errors.classify` / `errors.is_transient` reconozcan limites, cuota y credenciales."""
 
 
 # ---------------------------------------------------------------- request -> prompt

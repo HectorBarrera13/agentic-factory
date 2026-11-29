@@ -34,7 +34,7 @@ from pathlib import Path
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
-from . import cli_protocol
+from . import cli_protocol, errors
 from .cli_base import CliLlmBase, OneShot, SessionPlan, Turn, scratch_dir, workdir
 from .cli_protocol import (  # noqa: F401 - API publica historica de este modulo
     NEW_PHASE,
@@ -51,8 +51,9 @@ from .cli_protocol import (  # noqa: F401 - API publica historica de este modulo
     system_prompt,
     transcript,
 )
+from .drivers.claude_cli import COMMAND
 
-EXECUTABLE = "claude"
+EXECUTABLE = COMMAND
 # La unica "herramienta" que el CLI puede usar: su mecanismo interno de --json-schema.
 ALLOWED_CLI_TOOLS = {"StructuredOutput"}
 # El hijo no debe autenticarse por API: se usa el login (OAuth) de la suscripcion.
@@ -137,22 +138,44 @@ def parse_events(stdout: str) -> dict:
     if result is not None and result.get("permission_denials"):
         raise CliLlmError(f"el CLI pidio permisos: {result['permission_denials']}")
     if limit is not None and (result is None or result.get("is_error")):
-        raise CliLlmError(_limit_message(limit, result))
+        raise errors.mark(CliLlmError(_limit_message(limit, result)), errors.ErrorKind.QUOTA,
+                          transient=True, retry_after=_limit_delay(limit))
     if result is None:
         raise CliLlmError("el CLI no devolvio un evento result")
     if result.get("is_error"):
         status = result.get("api_error_status") or ""
         detail = result.get("result") or ""
-        raise CliLlmError(f"claude CLI: {result.get('subtype')} {status} {detail}".strip())
+        exc = CliLlmError(f"claude CLI: {result.get('subtype')} {status} {detail}".strip())
+        raise _mark_status(exc, status)
     return result
+
+
+# HTTP de la API que el CLI informa en `api_error_status`: lo que se sabe con certeza
+_STATUS_KINDS = {401: (errors.ErrorKind.INVALID_KEY, False),
+                 429: (errors.ErrorKind.QUOTA, True),
+                 529: (errors.ErrorKind.QUOTA, True)}
+
+
+def _mark_status(exc: CliLlmError, status: object) -> CliLlmError:
+    try:
+        known = _STATUS_KINDS.get(int(str(status)))
+    except ValueError:
+        known = None
+    if known is not None:
+        errors.mark(exc, known[0], transient=known[1])
+    return exc
+
+
+def _limit_delay(info: dict) -> int | None:
+    resets = info.get("resetsAt")
+    return max(0, int(float(resets) - time.time())) if resets else None
 
 
 def _limit_message(info: dict, result: dict | None) -> str:
     """Limite de la suscripcion (ventana de 5 h, semanal...). Se expresa como `rate limit` +
     `retryDelay` para reutilizar el manejo de cuota del orquestador: con espera > 10 min el
     run queda resumible en vez de gastar reintentos."""
-    resets = info.get("resetsAt")
-    delay = max(0, int(float(resets) - time.time())) if resets else None
+    delay = _limit_delay(info)
     detail = (result or {}).get("result") or ""
     hint = f" retryDelay: {delay}s" if delay is not None else ""
     return (f"claude CLI: rate limit de la suscripcion ({info.get('rateLimitType') or '?'}, "

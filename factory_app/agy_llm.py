@@ -38,9 +38,9 @@ from google.genai import types
 from . import cli_protocol, cli_sessions
 from .cli_base import CliLlmBase, OneShot, SessionPlan, Transport, Turn, scratch_dir, workdir
 from .cli_protocol import CliLlmError, Spawn, build_structured_response, real_spawn
-from .drivers.agy_cli import EFFORTS
+from .drivers.agy_cli import COMMAND, EFFORTS
 
-EXECUTABLE = "agy"
+EXECUTABLE = COMMAND
 # El hijo no debe usar claves Gemini API: usa la sesion iniciada de Antigravity.
 STRIPPED_ENV = ("GEMINI_API_KEY", "GOOGLE_API_KEY")
 

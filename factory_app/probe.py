@@ -26,7 +26,8 @@ import re
 import threading
 import time
 
-from . import credentials, drivers
+from . import credentials, drivers, errors
+from .errors import ErrorKind
 from .roles import FactoryError
 
 FILE = "model-probes.json"
@@ -119,22 +120,13 @@ def redact(text: str, provider: str | None = None) -> str:
 
 
 # ---------------------------------------------------------------- clasificacion
-# (tipo, textos): los genericos (HTTP 401/429/404...) mas los que declara cada driver
-_RULES = drivers.error_markers()
-
-
 def is_temperature_error(text: str) -> bool:
     return drivers.options.temperature(2.0).rejected_by(text)
 
 
-def classify(exc: BaseException) -> str:
-    text = f"{type(exc).__name__} {exc}".lower()
-    if ("tool" in text or "function" in text) and ("support" in text or "not enabled" in text):
-        return "NO_TOOLS"
-    for kind, markers in _RULES:
-        if any(m in text for m in markers):
-            return kind
-    return "ERROR"
+def classify(exc: BaseException) -> ErrorKind:
+    """Ver `errors.classify` (los genericos HTTP 401/429/404... y los de cada driver)."""
+    return errors.classify(exc)
 
 
 # ---------------------------------------------------------------- ejecucion
@@ -222,14 +214,14 @@ def _probe(provider, model, llm, effective, build_llm) -> dict:
                 tested[rejected] = False
                 sending.pop(rejected)
         responded = True
-        status, message = ("OK", "responde y usa tools") if called else (
-            "NO_TOOLS", "respondio sin llamar a la tool: no sirve para los agentes")
+        status, message = (ErrorKind.OK, "responde y usa tools") if called else (
+            ErrorKind.NO_TOOLS, "respondio sin llamar a la tool: no sirve para los agentes")
     except FactoryError as exc:
         status, message = classify(exc), str(exc)
-        if status == "ERROR":
-            status = "INVALID_KEY" if "api key" in str(exc).lower() else "ERROR"
+        if status is ErrorKind.ERROR and "api key" in str(exc).lower():
+            status = ErrorKind.INVALID_KEY
     except TimeoutError:
-        status, message = "ERROR", f"sin respuesta en {int(TIMEOUT)} s"
+        status, message = ErrorKind.ERROR, f"sin respuesta en {int(TIMEOUT)} s"
     except Exception as exc:  # noqa: BLE001
         status, message = classify(exc), f"{type(exc).__name__}: {str(exc)[:300]}"
     supported = tested if responded else {}
@@ -251,8 +243,8 @@ def record_runtime_failure(provider: str, model: str, phase: str, exc: BaseExcep
     """Una fase real fallo por cuota/rate limit con este modelo: el resultado guardado deja
     de ser OK (la prueba minima puede pasar con un limite por minuto que la fase agota)."""
     status = classify(exc)
-    if status not in {"QUOTA", "ERROR"}:
-        status = "QUOTA"
+    if status not in {ErrorKind.QUOTA, ErrorKind.ERROR}:
+        status = ErrorKind.QUOTA
     outcome = {
         "provider": provider,
         "model": model,
