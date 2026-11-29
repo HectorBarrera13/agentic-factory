@@ -300,6 +300,37 @@ def test_only_findings_sent_to_the_fix_can_be_resolved(sandbox):  # noqa: F811
     services.decide_findings(project(), "CR-T", {"RF-01": "RESOLVED"}, reviewer)
 
 
+def test_open_human_findings_carry_over_to_the_next_round(sandbox):  # noqa: F811
+    from factory_app import services
+    from factory_app.context import project
+
+    run = sandbox()
+    reviewer = "Tester (Human Reviewer)"
+    # el Reviewer nunca menciona los HR: antes desaparecian en la ronda siguiente
+    ex = Capture(review_report="# Review\n\nRF-01 | OPTIONAL | nombre\n")
+    drive(run, ex, stop_at="review")
+    added = services.decide_findings(project(), "CR-T", {"RF-01": "REJECTED"}, reviewer, [
+        {"severity": "MUST FIX", "title": "fix"},
+        {"severity": "SHOULD FIX", "title": "luego"},
+        {"severity": "SHOULD FIX", "title": "no"},
+    ])
+    assert all(d["reason"] == "" for d in added["decisions"] if d["finding_id"] != "RF-01")
+    services.decide_findings(project(), "CR-T", {"HR-02": "DEFERRED", "HR-03": "REJECTED"},
+                             reviewer)
+    approve(run, "review")
+    drive(run, ex, stop_at="review")  # fix de HR-01 + re-review
+    ids = services.report_finding_ids(run)
+    assert {"HR-01", "HR-02"} <= ids and "HR-03" not in ids  # HR-03 (REJECTED) cerrado
+    assert ORCH.finding_severities(run)["HR-01"] == "MUST FIX"
+    pending = services.decide_findings(project(), "CR-T", {"HR-02": "DEFERRED"}, reviewer)
+    assert "HR-01" in pending["pending"]  # sigue pidiendo clasificacion
+    services.decide_findings(project(), "CR-T", {"HR-01": "RESOLVED", "HR-02": "DEFERRED"},
+                             reviewer)
+    approve(run, "review")
+    drive(run, ex)
+    assert state(run)["status"] == "READY FOR HUMAN MERGE"
+
+
 def test_human_findings_keep_numbering_after_a_fix_round(sandbox):  # noqa: F811
     from factory_app import services
     from factory_app.context import project
@@ -314,7 +345,8 @@ def test_human_findings_keep_numbering_after_a_fix_round(sandbox):  # noqa: F811
     approve(run, "review")
     drive(run, ex, stop_at="review")  # fix de HR-01; 08b queda archivado como -round0
     assert (run / "08b-human-review-findings-round0.md").is_file()
-    second = services.decide_findings(project(), "CR-T", {"RF-01": "REJECTED"}, reviewer, [
+    # HR-01 (aceptado y corregido) sigue en la ronda nueva: se clasifica alli
+    second = services.decide_findings(project(), "CR-T", {"HR-01": "RESOLVED"}, reviewer, [
         {"severity": "SHOULD FIX", "title": "otro"}])
     assert second["added"] == ["HR-02"]  # no reutiliza el HR-01 ya corregido
 

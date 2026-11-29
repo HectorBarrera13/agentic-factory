@@ -702,8 +702,9 @@ def _added_findings(run: Path, added: list[dict], recorded_by: str) -> tuple[lis
         fid = f"HR-{i:02d}"
         text = f"{title}: {detail}" if detail else title
         rows.append(f"{fid} | {severity} | {ac} | - | {text} (por {recorded_by})")
-        decisions.append({"finding_id": fid, "decision": "ACCEPTED",
-                          "reason": "añadido por el Human Reviewer",
+        # sin motivo por defecto: la nota que recibe el Coder es solo lo que el humano
+        # escriba (la autoria ya va en la fila: "(por <quien>)")
+        decisions.append({"finding_id": fid, "decision": "ACCEPTED", "reason": "",
                           "blocking": bool(item.get("blocking"))})
     return rows, decisions
 

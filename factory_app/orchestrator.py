@@ -99,6 +99,10 @@ def final_text(parts) -> str:
     return "".join(p.text for p in parts if getattr(p, "text", None) and not p.thought)
 
 
+# Fases cuyo avance depende de la linea RECOMMENDATION (las demas no la escriben).
+RECOMMENDATION_PHASES = frozenset({"intake", "plan"})
+
+
 def parse_recommendation(report: str) -> str:
     """Lee SOLO la linea `RECOMMENDATION: ...` (la ultima si hay varias).
     Devuelve PROCEED | HUMAN_CLARIFICATION_REQUIRED | EMPTY | MISSING: menciones sueltas
@@ -534,9 +538,12 @@ class _Tracked(AgentExecutor):
     def run_agent(self, phase: str, context: dict) -> dict:
         who = self._who(phase)
         out, ms = self._timed(phase, who, lambda: self.inner.run_agent(phase, context))
+        # solo intake y plan deciden por su linea RECOMMENDATION; en las demas fases un
+        # "MISSING" parecia una falta cuando la fase no la usa
+        uses_reco = phase in RECOMMENDATION_PHASES and isinstance(out, dict)
         activity.emit(
             "phase_end", self.run_dir, phase=phase, **who, duration_ms=ms,
-            recommendation=out.get("recommendation") if isinstance(out, dict) else None,
+            recommendation=out.get("recommendation") if uses_reco else None,
         )
         return out
 
@@ -785,6 +792,50 @@ def _archive(run_dir: Path, name: str, round_no: int) -> None:
     if src.is_file():
         stem, dot, ext = name.rpartition(".")
         src.rename(run_dir / f"{stem}-round{round_no}{dot}{ext}")
+
+
+# Decisiones que cierran un finding del Human Reviewer: no pasan a la ronda siguiente.
+CLOSED_VERDICTS = frozenset({"RESOLVED", "REJECTED"})
+_HR_ROW_RE = re.compile(r"^(HR-\d{2,}) \|")
+
+
+def _latest_findings_decisions(run_dir: Path) -> dict[str, str]:
+    """finding id -> decision de la ronda archivada mas reciente."""
+    def round_of(path: Path) -> int:
+        m = re.search(r"-round(\d+)\.json$", path.name)
+        return int(m.group(1)) if m else -1
+
+    paths = sorted(run_dir.glob("human-findings-decisions-round*.json"), key=round_of)
+    if not paths:
+        return {}
+    try:
+        data = json.loads(paths[-1].read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {d["finding_id"]: d.get("decision") for d in data.get("decisions", [])}
+
+
+def _carry_human_findings(run_dir: Path, change_id: str, round_no: int) -> None:
+    """Los HR sin cerrar (DEFERRED, ACCEPTED, MODIFIED) siguen en el 08b de la ronda nueva:
+    asi se pueden clasificar aunque el Reviewer no los vuelva a mencionar. Los RESOLVED y
+    REJECTED quedan solo en el archivo de su ronda."""
+    stem, _, ext = HUMAN_FINDINGS.rpartition(".")
+    archived = run_dir / f"{stem}-round{round_no}.{ext}"
+    if not archived.is_file():
+        return
+    decided = _latest_findings_decisions(run_dir)
+    rows = [
+        line for line in archived.read_text(encoding="utf-8").splitlines()
+        if (m := _HR_ROW_RE.match(line)) and decided.get(m.group(1)) not in CLOSED_VERDICTS
+    ]
+    if rows:
+        (run_dir / HUMAN_FINDINGS).write_text(
+            f"# Findings del Human Reviewer — {change_id}\n\n"
+            "Formato del Reviewer: id | severidad | AC | archivo | evidencia.\n\n"
+            "Pendientes de rondas anteriores (sin RESOLVED/REJECTED):\n\n"
+            + "\n".join(rows) + "\n",
+            encoding="utf-8",
+        )
 
 
 def _try_resume_escalation(run_dir: Path, state: dict) -> dict | None:
@@ -1388,6 +1439,7 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
                 _archive(run_dir, "08-review-report.md", n)
                 _archive(run_dir, "09-security-report.md", n)
                 _archive(run_dir, HUMAN_FINDINGS, n)
+                _carry_human_findings(run_dir, change_id, n)
             (run_dir / "08-review-report.md").write_text(review["report"], encoding="utf-8")
             from .scanners import run_security_scans
 

@@ -140,3 +140,13 @@ def test_retry_archives_the_activity_with_its_attempt(sandbox):  # noqa: F811
     assert not (run / activity.ACTIVITY_FILE).exists()
     drive(run, FakeExecutor(), stop_at="requirements")
     assert events(run)[0]["seq"] == 1  # el intento nuevo empieza su propia secuencia
+
+
+def test_only_intake_and_plan_log_a_recommendation(sandbox):  # noqa: F811
+    run = sandbox()
+    drive(run, FakeExecutor())
+    logged = {e["phase"]: e.get("recommendation") for e in events(run, "phase_end")
+              if "phase" in e and e["phase"] != "verify"}
+    assert logged["intake"] == "PROCEED" and logged["plan"] == "PROCEED"
+    others = {p: r for p, r in logged.items() if p not in {"intake", "plan"}}
+    assert others and all(r is None for r in others.values())  # nunca "MISSING" de relleno
