@@ -34,7 +34,7 @@ The Reviewer must inspect requirements, architecture, changed code, tests, verif
 
 The flow (orchestrator, agents, probe, Studio) never names a concrete provider. Everything
 provider-specific lives in one driver per runtime id under `factory_app/drivers/`
-(`gemini`, `anthropic`, `openai`, `ollama`, `openai_compatible`, `claude_cli`):
+(`gemini`, `anthropic`, `openai`, `ollama`, `openai_compatible`, `claude_cli`, `agy_cli`):
 
 - metadata and credentials (label, key/URL env vars, default URL, CLI command);
 - `build(model, credentials, options)` -> the ADK model class and its arguments (the core
@@ -55,9 +55,10 @@ everything). `providers.model_caps` merges them; agents and Studio use the same 
 so what Studio shows is what is sent, and the evidence records requested vs effective
 options with the reason for anything dropped.
 
-A vendor with a CLI access (Anthropic) points to its variant (`cli_variant="claude_cli"`);
-the config stores `provider` + `access` and the core resolves the runtime id. Adding a
-provider = a new driver module registered in `factory_app/drivers/__init__.py`; a new CLI
-access = a driver with `cli_command` + `variant_of` and its ADK model class (see
-`factory_app/cli_llm.py`). Studio renders options generically from the driver specs.
+A vendor with a CLI access points to its variant (Anthropic -> `cli_variant="claude_cli"`,
+Google Gemini -> `cli_variant="agy_cli"`); the config stores `provider` + `access` and the
+core resolves the runtime id. Adding a provider = a new driver module registered in
+`factory_app/drivers/__init__.py`; a new CLI access = a driver with `cli_command` +
+`variant_of` and its ADK model class (see `factory_app/cli_llm.py` and
+`factory_app/agy_llm.py`). Studio renders options generically from the driver specs.
 `tests/factory/test_drivers.py` fails if a core module hard-codes a provider id.

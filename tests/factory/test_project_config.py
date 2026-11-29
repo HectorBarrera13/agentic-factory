@@ -366,7 +366,7 @@ def test_old_configs_default_to_gemini_and_roles_can_switch_provider():
         {"model": " "},
         {"roles": {"coder": {"provider": "openai"}}},  # otro proveedor sin modelo
         {"roles": {"coder": {"model": "bad name"}}},
-        {"provider": "gemini", "access": "cli"},  # gemini solo tiene API
+        {"provider": "ollama", "access": "cli"},  # ollama solo tiene API
         {"roles": {"coder": {"provider": "openai", "access": "cli", "model": "gpt-4.1"}}},
         {"provider": "anthropic", "roles": {"coder": {"access": "cli"}}},  # acceso sin modelo
     ],

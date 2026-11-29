@@ -53,7 +53,9 @@ herramientas listadas abajo y te devuelve su resultado en el siguiente turno.
 Esas herramientas NO se pueden invocar directamente: para pedir una, ponla dentro del JSON
 de tu respuesta estructurada. Responde SIEMPRE y SOLO con el JSON del esquema:
 - Para pedir una herramienta: {"kind": "tool_call", "tool": "<nombre>", "args": {...}}.
-  Una sola herramienta por respuesta; `args` debe cumplir su esquema de parametros.
+- Para pedir varias herramientas independientes en un turno (p. ej. leer varios archivos):
+  {"kind": "tool_calls", "calls": [{"tool": "<nombre>", "args": {...}}, ...]}.
+  `args` debe cumplir el esquema de parametros de cada herramienta.
 - Para terminar: {"kind": "text", "text": "<tu respuesta final completa>"}.
 El historial llega como bloques [user], [assistant], [tool_call ...] y [tool_result ...].
 """
@@ -143,10 +145,21 @@ def response_schema(names: list[str]) -> dict:
     return {
         "type": "object",
         "properties": {
-            "kind": {"enum": ["text", "tool_call"]},
+            "kind": {"enum": ["text", "tool_call", "tool_calls"]},
             "text": {"type": "string"},
             "tool": {"enum": names},
             "args": {"type": "object"},
+            "calls": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "tool": {"enum": names},
+                        "args": {"type": "object"},
+                    },
+                    "required": ["tool"],
+                },
+            },
         },
         "required": ["kind"],
     }
@@ -258,31 +271,63 @@ def _usage(result: dict) -> types.GenerateContentResponseUsageMetadata | None:
     )
 
 
-def to_response(result: dict, tool_names: set[str] | None) -> LlmResponse:
-    usage = _usage(result)
+def build_structured_response(
+    raw_text: str,
+    structured_output: object,
+    tool_names: set[str] | None,
+    usage: types.GenerateContentResponseUsageMetadata | None,
+    id_prefix: str = "cli",
+) -> LlmResponse:
+    """Convierte el resultado de un CLI (texto libre o JSON estructurado) en `LlmResponse`."""
     if tool_names is None:  # sin tools: texto libre
-        part = types.Part(text=str(result.get("result") or ""))
+        part = types.Part(text=raw_text)
         return LlmResponse(content=types.Content(role="model", parts=[part]),
                            usage_metadata=usage)
-    out = result.get("structured_output")
+    out = structured_output
     if not isinstance(out, dict):
         try:
-            out = json.loads(result.get("result") or "")
+            out = json.loads(raw_text)
         except (TypeError, json.JSONDecodeError) as exc:
             raise CliLlmError("respuesta del CLI sin JSON estructurado") from exc
-    parts: list[types.Part] = []
-    if out.get("kind") == "tool_call":
-        name = out.get("tool")
+    if not isinstance(out, dict):
+        raise CliLlmError("respuesta del CLI sin JSON estructurado")
+    def _add_call(item: object) -> None:
+        if not isinstance(item, dict):
+            raise CliLlmError("respuesta tool_calls con elemento invalido")
+        name = item.get("tool")
         if name not in tool_names:
             raise CliLlmError(f"el modelo pidio una herramienta desconocida: {name!r}")
-        args = out.get("args") if isinstance(out.get("args"), dict) else {}
+        args = item.get("args") if isinstance(item.get("args"), dict) else {}
+        parts.append(types.Part(function_call=types.FunctionCall(
+            id=f"{id_prefix}-{uuid.uuid4().hex[:12]}", name=name, args=args)))
+
+    parts: list[types.Part] = []
+    kind = out.get("kind")
+    if kind == "tool_call":
         if out.get("text"):
             parts.append(types.Part(text=str(out["text"])))
-        parts.append(types.Part(function_call=types.FunctionCall(
-            id=f"cli-{uuid.uuid4().hex[:12]}", name=name, args=args)))
+        _add_call(out)
+    elif kind == "tool_calls":
+        calls = out.get("calls")
+        if not isinstance(calls, list) or not calls:
+            raise CliLlmError("respuesta tool_calls sin lista de llamadas")
+        if out.get("text"):
+            parts.append(types.Part(text=str(out["text"])))
+        for item in calls:
+            _add_call(item)
     else:
         parts.append(types.Part(text=str(out.get("text") or "")))
     return LlmResponse(content=types.Content(role="model", parts=parts), usage_metadata=usage)
+
+
+def to_response(result: dict, tool_names: set[str] | None) -> LlmResponse:
+    return build_structured_response(
+        str(result.get("result") or ""),
+        result.get("structured_output"),
+        tool_names,
+        _usage(result),
+        id_prefix="cli",
+    )
 
 
 # ---------------------------------------------------------------- ejecucion
@@ -328,7 +373,8 @@ def plan_session(record: dict | None, model: str,
     - misma fase y el prefijo ya enviado coincide -> `--resume` y solo lo nuevo
     - otra fase (o la fase se repitio desde cero) -> `--resume` y la fase entera, avisada
     """
-    if record is None or record.get("model") != model:
+    if (record is None or record.get("model") != model
+            or record.get("provider") not in (None, "claude_cli")):
         sid = str(uuid.uuid4())
         return sid, ["--session-id", sid], _join(texts), True
     sid = record["session_id"]
@@ -404,6 +450,7 @@ class ClaudeCliLlm(BaseLlm):
         cli_sessions.put(run_dir, role, {
             # el CLI puede reanudar en una copia con otro id: manda el que devuelve
             "session_id": result.get("session_id") or sid,
+            "provider": "claude_cli",
             "model": self.model,
             "phase": cli_sessions.fingerprint(texts[:1]),
             "sent": len(sent),

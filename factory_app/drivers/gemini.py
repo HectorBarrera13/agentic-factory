@@ -63,7 +63,7 @@ def configure(effective: Options) -> Any:
 DRIVER = Driver(
     id="gemini",
     label="Google Gemini",
-    description="Gemini Developer API (Google AI Studio).",
+    description="Gemini Developer API (Google AI Studio) o Antigravity CLI (`agy`).",
     build=build,
     fetch_models=fetch_models,
     needs_key=True,
@@ -71,6 +71,7 @@ DRIVER = Driver(
     catalog="google",
     configure=configure,
     key_vars=("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    cli_variant="agy_cli",
     transient_markers=("resource_exhausted", "high demand"),
     error_markers={"INVALID_KEY": ("api key not valid",), "QUOTA": ("resource_exhausted",)},
     retry_hint=retry_delay_hint,

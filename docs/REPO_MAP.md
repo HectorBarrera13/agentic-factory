@@ -12,7 +12,8 @@
 | `factory_app/drivers/__init__.py` | Model provider drivers (one module per provider: credentials, ADK model, model list, error knowledge) |
 | `factory_app/model_catalog.py` | models.dev catalog: real model names and per-model capabilities (cache + `drivers/catalog_snapshot.json`; refresh with `scripts/update_model_catalog.py`) |
 | `factory_app/cli_llm.py` | ADK model adapter over `claude -p` (subscription, no API key; prototype) |
-| `factory_app/cli_sessions.py` | One `claude` CLI session per (CR, role): `runs/<CR>/cli-sessions.json` |
+| `factory_app/agy_llm.py` | ADK model adapter over `agy` headless (subscription/login, strict settings) |
+| `factory_app/cli_sessions.py` | One CLI session (`claude_cli`, `agy_cli`) per (CR, role): `runs/<CR>/cli-sessions.json` |
 | `factory_app/loop_guard.py` | Loop guard per ADK phase: the same tool call repeated without writing gets a question (8th), then stops the phase (12th) |
 | `factory_app/prompts.py` | Agent prompts |
 | `factory_app/contracts.py` | Structured agent contracts (role/allow/deny/output/stop/escalation) |

@@ -18,7 +18,7 @@ CORE = ("orchestrator.py", "agents.py", "probe.py", "models.py", "request_retry.
 def test_registry_is_the_single_catalog():
     ids = tuple(drivers.REGISTRY)
     assert ids == ("gemini", "anthropic", "openai", "ollama", "openai_compatible",
-                   "claude_cli")
+                   "claude_cli", "agy_cli")
     assert providers.PROVIDERS is drivers.REGISTRY
     assert project.PROVIDER_IDS == drivers.VENDOR_IDS == providers.VENDOR_IDS
     assert set(credentials.ENV_VARS) == set(ids)

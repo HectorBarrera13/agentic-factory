@@ -7,11 +7,11 @@ toma de aqui.
 
 from __future__ import annotations
 
-from . import anthropic, claude_cli, gemini, ollama, openai, openai_compatible
+from . import agy_cli, anthropic, claude_cli, gemini, ollama, openai, openai_compatible
 from .base import ConnectionProblem, Credentials, Driver, factory_error
 
 # orden = orden en Ajustes
-_MODULES = (gemini, anthropic, openai, ollama, openai_compatible, claude_cli)
+_MODULES = (gemini, anthropic, openai, ollama, openai_compatible, claude_cli, agy_cli)
 REGISTRY: dict[str, Driver] = {m.DRIVER.id: m.DRIVER for m in _MODULES}
 
 # Empresas (lo que se elige en Ajustes); los accesos CLI cuelgan de su empresa.

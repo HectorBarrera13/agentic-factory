@@ -13,8 +13,8 @@ export interface Profile {
 
 /** Empresa del modelo (lo que se elige en Ajustes). */
 export type ProviderId = "gemini" | "anthropic" | "openai" | "ollama" | "openai_compatible";
-/** Id de ejecucion: la empresa, o su acceso por CLI (`claude_cli` = Anthropic por CLI). */
-export type RuntimeProviderId = ProviderId | "claude_cli";
+/** Id de ejecucion: la empresa, o su acceso por CLI (`claude_cli`, `agy_cli`). */
+export type RuntimeProviderId = ProviderId | "claude_cli" | "agy_cli";
 /** Como se habla con la empresa: su API o su CLI con la sesion iniciada. */
 export type Access = "api" | "cli";
 

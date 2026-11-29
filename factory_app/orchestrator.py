@@ -342,6 +342,7 @@ class ADKExecutor(AgentExecutor):
                         text = piece
                 return assemble_report(text, said)
             finally:
+                await cli_sessions.aclose()
                 await runner.close()
 
         async def _guarded() -> str:
