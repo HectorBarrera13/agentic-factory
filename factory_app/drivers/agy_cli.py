@@ -4,17 +4,25 @@ del usuario por el binario `agy` (`factory_app.agy_llm`), sin API key."""
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 from collections.abc import Callable
 
-from .base import ConnectionProblem, Credentials, Driver, Http, LlmSpec, Options, retry_delay_hint
+from .base import (
+    ConnectionProblem,
+    Credentials,
+    Driver,
+    Http,
+    LlmSpec,
+    Options,
+    require_cli,
+    retry_delay_hint,
+)
 from .caps import OptionCap
-from .options import effort
+from .options import EFFORT_SCALE, effort
 
 COMMAND = "agy"
 # niveles de `agy --effort` (`agy --help`)
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
+EFFORTS = EFFORT_SCALE
 
 # Inyectable en tests: (executable) -> (returncode, stdout, stderr).
 run_models: Callable[[str], tuple[int, str, str]] | None = None
@@ -94,9 +102,7 @@ def build(model: str, creds: Credentials, options: Options) -> LlmSpec:
 
 def fetch_models(http: Http) -> list[dict]:
     """Lista los modelos reales disponibles en `agy models`."""
-    exe = shutil.which(COMMAND)
-    if not exe:
-        raise ConnectionProblem("NO_CLI", f"no se encontro el ejecutable `{COMMAND}` en el PATH")
+    exe = require_cli(COMMAND)
     runner = run_models or _real_run_models
     try:
         code, stdout, stderr = runner(exe)
@@ -106,10 +112,11 @@ def fetch_models(http: Http) -> list[dict]:
         raise ConnectionProblem("NO_CLI", f"no se pudo ejecutar `{COMMAND}`: {exc}") from exc
 
     if code != 0:
+        from ..errors import ErrorKind, classify_text
+
         detail = (stderr or stdout).strip()[:300]
-        lower = detail.lower()
-        if any(tok in lower for tok in ("authentication required", "not authenticated", "login")):
-            raise ConnectionProblem("INVALID_KEY", detail or "sesion de agy no iniciada")
+        if classify_text(detail) is ErrorKind.INVALID_KEY:
+            raise ConnectionProblem(ErrorKind.INVALID_KEY, detail or "sesion de agy no iniciada")
         raise ConnectionProblem("ERROR", detail or f"agy models salio con {code}")
 
     models = parse_models_output(stdout)
@@ -132,7 +139,7 @@ DRIVER = Driver(
     cli_command=COMMAND,
     transient_markers=("resource_exhausted", "overloaded", "high demand"),
     error_markers={
-        "INVALID_KEY": ("authentication required", "not authenticated"),
+        "INVALID_KEY": ("authentication required", "not authenticated", "login"),
         "QUOTA": ("resource_exhausted", "credits", "quota"),
     },
     retry_hint=retry_delay_hint,

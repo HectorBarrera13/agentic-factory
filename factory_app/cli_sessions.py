@@ -30,12 +30,21 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Protocol
 
 FILE = "cli-sessions.json"
 
+class PhaseResource(Protocol):
+    """Algo vivo durante una fase (p. ej. el proceso persistente de un CLI). Se cierra con
+    `aclose()` antes de cerrar el loop, o con `close_sync()` si la fase termina sin el."""
+
+    async def aclose(self) -> None: ...
+    def close_sync(self) -> None: ...
+
+
 _binding: ContextVar[tuple[Path, str] | None] = ContextVar("cli_session_binding", default=None)
-_resources: ContextVar[dict[str, Any] | None] = ContextVar("cli_session_resources", default=None)
+_resources: ContextVar[dict[str, PhaseResource] | None] = ContextVar(
+    "cli_session_resources", default=None)
 _lock = threading.Lock()
 
 
@@ -43,18 +52,16 @@ _lock = threading.Lock()
 def bound(run_dir: Path, role: str) -> Iterator[None]:
     """Durante la fase, las llamadas de CLI usan la sesion de `role` en `run_dir`."""
     token = _binding.set((Path(run_dir), role))
-    bag: dict[str, Any] = {}
+    bag: dict[str, PhaseResource] = {}
     res_token = _resources.set(bag)
     try:
         yield
     finally:
         for res in list(bag.values()):
-            close_sync = getattr(res, "close_sync", None)
-            if callable(close_sync):
-                try:
-                    close_sync()
-                except Exception:  # noqa: BLE001
-                    pass
+            try:
+                res.close_sync()
+            except Exception:  # noqa: BLE001
+                pass
         bag.clear()
         _resources.reset(res_token)
         _binding.reset(token)
@@ -64,18 +71,18 @@ def current() -> tuple[Path, str] | None:
     return _binding.get()
 
 
-def get_resource(key: str) -> Any:
+def get_resource(key: str) -> PhaseResource | None:
     bag = _resources.get()
     return None if bag is None else bag.get(key)
 
 
-def set_resource(key: str, resource: Any) -> None:
+def set_resource(key: str, resource: PhaseResource) -> None:
     bag = _resources.get()
     if bag is not None:
         bag[key] = resource
 
 
-def pop_resource(key: str) -> Any:
+def pop_resource(key: str) -> PhaseResource | None:
     bag = _resources.get()
     return None if bag is None else bag.pop(key, None)
 
@@ -88,19 +95,10 @@ async def aclose() -> None:
     items = list(bag.values())
     bag.clear()
     for res in items:
-        closer = getattr(res, "aclose", None)
-        if callable(closer):
-            try:
-                await closer()
-            except Exception:  # noqa: BLE001
-                pass
-        else:
-            close_sync = getattr(res, "close_sync", None)
-            if callable(close_sync):
-                try:
-                    close_sync()
-                except Exception:  # noqa: BLE001
-                    pass
+        try:
+            await res.aclose()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def fingerprint(blocks: list[str]) -> str:

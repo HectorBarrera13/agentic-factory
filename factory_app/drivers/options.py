@@ -179,6 +179,9 @@ def temperature(native_max: float) -> Option:
     )
 
 
+# Escala `low..max` de `--effort`/`output_config.effort` (Claude API, `claude`, `agy`)
+EFFORT_SCALE: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
+
 EFFORT_LABELS = {"default": "Por defecto", "none": "Sin razonar", "minimal": "Mínimo",
                  "low": "Bajo", "medium": "Medio", "high": "Alto", "xhigh": "Muy alto",
                  "max": "Máximo"}

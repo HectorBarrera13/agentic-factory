@@ -13,10 +13,12 @@ leer el catalogo sin ciclos de import.
 from __future__ import annotations
 
 import re
+import shutil
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Protocol
 
+from ..errors import ErrorKind
 from .caps import ModelCaps, narrow
 from .options import Option, Resolved, Rule, resolve
 
@@ -24,9 +26,9 @@ from .options import Option, Resolved, Rule, resolve
 class ConnectionProblem(Exception):
     """Fallo al hablar con el proveedor (listar modelos / probar conexion)."""
 
-    def __init__(self, kind: str, message: str):
+    def __init__(self, kind: ErrorKind | str, message: str):
         super().__init__(message)
-        self.kind = kind
+        self.kind = ErrorKind(kind)
 
 
 class Credentials(NamedTuple):
@@ -151,6 +153,15 @@ def retry_delay_hint(text: str) -> int | None:
     """`RetryInfo.retryDelay` ('20000s') de los errores de google.genai."""
     m = _RETRY_DELAY_RE.search(text)
     return int(m.group(1)) if m else None
+
+
+def require_cli(command: str) -> str:
+    """Ruta del ejecutable de un acceso por CLI (`ConnectionProblem` NO_CLI si no esta)."""
+    path = shutil.which(command)
+    if not path:
+        raise ConnectionProblem(ErrorKind.NO_CLI,
+                                f"no se encontro el ejecutable `{command}` en el PATH")
+    return path
 
 
 def factory_error(message: str) -> Exception:

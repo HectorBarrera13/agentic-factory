@@ -384,7 +384,7 @@ def test_provider_registration_and_models_listing(monkeypatch):
     assert not info.needs_key and not info.needs_url
 
     monkeypatch.setattr(providers.shutil, "which", lambda _name: "agy")
-    monkeypatch.setattr(agy_driver.shutil, "which", lambda _name: "agy")
+    monkeypatch.setattr(providers.shutil, "which", lambda _name: "agy")
     monkeypatch.setattr(agy_driver, "run_models", lambda _exe: (0, SAMPLE_MODELS_OUT, ""))
     providers.clear_cache("agy_cli")
     listed = providers.list_models("agy_cli", refresh=True)
@@ -416,7 +416,7 @@ def test_provider_registration_and_models_listing(monkeypatch):
     assert out_auth["ok"] is False and out_auth["kind"] == "INVALID_KEY"
 
     # ejecutable ausente
-    monkeypatch.setattr(agy_driver.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(providers.shutil, "which", lambda _name: None)
     out_missing = providers.test_connection("agy_cli")
     assert out_missing["ok"] is False and out_missing["kind"] == "NO_CLI"
 

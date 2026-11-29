@@ -7,10 +7,10 @@ from typing import Any
 
 from .base import Credentials, Driver, Http, LlmSpec, Options, factory_error, missing_package
 from .caps import OptionCap
-from .options import Rule, effort, temperature
+from .options import EFFORT_SCALE, Rule, effort, temperature
 
 MODELS_URL = "https://api.anthropic.com/v1/models"
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
+EFFORTS = EFFORT_SCALE
 
 
 def build(model: str, creds: Credentials, options: Options) -> LlmSpec:

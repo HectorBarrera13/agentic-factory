@@ -32,7 +32,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import activity, control, drivers
+from . import activity, control, errors
 from .context import project, run_scope
 from .project import Limits
 
@@ -63,12 +63,6 @@ class TransientModelError(Exception):
     reanudar repitiendo el mismo comando --adk (curso §20)."""
 
 
-# 429/503 genericos + los textos propios que declara cada driver (resource_exhausted de
-# Gemini, 529 overloaded de Anthropic, ServiceUnavailableError de LiteLLM...).
-# Auth / modelo inexistente NO son transitorios.
-_TRANSIENT_MARKERS = drivers.transient_markers()
-
-
 def _probe_failed(model: tuple[str, str] | None, phase: str, exc: BaseException) -> None:
     """La prueba del modelo dijo OK pero una fase real agoto la cuota: deja de valer."""
     if model is None:
@@ -79,8 +73,8 @@ def _probe_failed(model: tuple[str, str] | None, phase: str, exc: BaseException)
 
 
 def _is_transient(exc: BaseException) -> bool:
-    text = f"{type(exc).__name__} {exc}".lower()
-    return any(m in text for m in _TRANSIENT_MARKERS)
+    """429/503/529...: ver `errors.is_transient` (auth / modelo inexistente NO lo son)."""
+    return errors.is_transient(exc)
 
 
 _RECO_RE = re.compile(
@@ -148,7 +142,7 @@ def invalid_answer(reco: str | None) -> str:
 def _retry_hint_seconds(exc: BaseException) -> int | None:
     """Segundos que el proveedor pide esperar (p. ej. RetryInfo.retryDelay de genai); lo
     interpreta el driver que reconoce el formato."""
-    return drivers.retry_hint(str(exc))
+    return errors.retry_hint(exc)
 
 
 def _now() -> str:

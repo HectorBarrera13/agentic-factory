@@ -251,6 +251,14 @@ def test_cli_crash_reports_exit_code_and_stderr(fake):
     assert probe.classify(CliLlmError("claude CLI salio con 1: Invalid API key")) == "INVALID_KEY"
 
 
+def test_crash_after_init_keeps_stderr(fake):
+    """Emite `init` y muere sin `result`: el motivo real (stderr) no se pierde."""
+    fake([_init()], code=1, stderr="Invalid API key · Please run /login")
+    with pytest.raises(CliLlmError, match="salio con 1: Invalid API key") as info:
+        _run(_request())
+    assert probe.classify(info.value) == "INVALID_KEY"
+
+
 def test_subscription_limit_maps_to_quota_with_retry_hint(fake):
     resets = time.time() + 3 * 3600
     fake([_init(), {"type": "rate_limit_event", "rate_limit_info": {
@@ -423,6 +431,19 @@ def test_a_subscription_limit_does_not_burn_the_session(fake, tmp_path):
     with pytest.raises(CliLlmError, match="rate limit"):
         _bound_run(_req(_phase(turns=1)), tmp_path)
     assert len(cli.calls) == 2  # sin reintento con sesion nueva
+    assert cli_sessions.get(tmp_path, "coder")["session_id"] == sid
+
+
+@pytest.mark.parametrize("stderr", ["API Error: 529 overloaded_error",
+                                    "Invalid API key · Please run /login"])
+def test_overload_or_bad_key_on_resume_keeps_the_session(fake, tmp_path, stderr):
+    cli = fake(_ok(), [_init()], code=1, stderr=stderr)
+    _bound_run(_req(_phase()), tmp_path)
+    sid = cli_sessions.get(tmp_path, "coder")["session_id"]
+    with pytest.raises(CliLlmError):
+        _bound_run(_req(_phase(turns=1)), tmp_path)
+    assert len(cli.calls) == 2  # sin reintento con sesion nueva
+    assert _session_args(cli.calls[1]) == ("--resume", sid)
     assert cli_sessions.get(tmp_path, "coder")["session_id"] == sid
 
 
