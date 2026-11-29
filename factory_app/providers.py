@@ -1,5 +1,15 @@
 """Proveedores de modelos: catalogo, prueba de conexion y listado dinamico de modelos.
 
+Lo propio de cada proveedor vive en su driver (`factory_app/drivers/`); este modulo es la
+fachada que usan Studio, el probe y los agentes: catalogo, HTTP comun (con transporte
+inyectable en tests), cache de modelos y capacidades de cada modelo (`model_caps`).
+
+Capacidades de un modelo (que opciones admite y con que niveles), de mas a menos fiable:
+lo que publica el proveedor en su listado (guardado en `~/.agentic-factory/model-caps.json`
+para que una corrida sin Studio lo vea igual), el catalogo models.dev y la prueba del
+modelo (un rechazo manda sobre todo). Studio y los agentes usan la MISMA resolucion: lo que
+se muestra es lo que se envia.
+
 El listado sale del endpoint de cada proveedor (no de una lista escrita a mano), asi un
 modelo nuevo aparece solo. Solo se habla con el host oficial o con la URL local que puso
 el usuario; la clave nunca se registra ni se devuelve.
@@ -7,55 +17,23 @@ el usuario; la clave nunca se registra ni se devuelve.
 
 from __future__ import annotations
 
+import json
 import shutil
 import threading
 import time
-from dataclasses import dataclass
 
 import httpx
 
-from . import credentials
-from .roles import FactoryError
+from . import credentials, drivers, model_catalog
+from .drivers import ConnectionProblem, Driver
+from .drivers.caps import ModelCaps, OptionCap, from_probe, merge
 
-
-@dataclass(frozen=True)
-class ProviderInfo:
-    id: str
-    label: str
-    needs_key: bool
-    needs_url: bool
-    temperature_range: tuple[float, float]
-    description: str
-    cli: bool = False  # LLM servido por un CLI local con sesion iniciada (sin clave/URL)
-    cli_variant: str | None = None  # empresa con CLI: id de ejecucion de ese acceso
-    variant_of: str | None = None  # acceso CLI de una empresa (no se lista aparte)
-    cli_command: str | None = None  # ejecutable del CLI
-
-
-PROVIDERS: dict[str, ProviderInfo] = {
-    "gemini": ProviderInfo("gemini", "Google Gemini", True, False, (0.0, 2.0),
-                           "Gemini Developer API (Google AI Studio)."),
-    "anthropic": ProviderInfo("anthropic", "Anthropic", True, False, (0.0, 1.0),
-                              "Modelos Claude por la API de Anthropic o por el CLI de "
-                              "Claude Code (suscripción).", cli_variant="claude_cli"),
-    "openai": ProviderInfo("openai", "OpenAI", True, False, (0.0, 2.0),
-                           "Modelos GPT por la API de OpenAI."),
-    "ollama": ProviderInfo("ollama", "Ollama (local)", False, True, (0.0, 2.0),
-                           "Modelos locales servidos por Ollama."),
-    "openai_compatible": ProviderInfo(
-        "openai_compatible", "Servidor compatible con OpenAI", False, True, (0.0, 2.0),
-        "LM Studio, vLLM, llama.cpp server u otro endpoint /v1 compatible (clave opcional).",
-    ),
-    "claude_cli": ProviderInfo(
-        "claude_cli", "Claude Code (CLI · suscripción)", False, False, (0.0, 1.0),
-        "Usa tu suscripción de Claude por el CLI `claude` (sesión iniciada), sin API key. "
-        "Prototipo: cada turno lanza `claude -p` sin herramientas propias.",
-        cli=True, variant_of="anthropic", cli_command="claude",
-    ),
-}
+# compatibilidad: el catalogo es el registro de drivers
+ProviderInfo = Driver
+PROVIDERS: dict[str, Driver] = drivers.REGISTRY
 PROVIDER_IDS = tuple(PROVIDERS)
 # Empresas (lo que se elige en Ajustes); los accesos CLI cuelgan de su empresa.
-VENDOR_IDS = tuple(pid for pid, p in PROVIDERS.items() if not p.variant_of)
+VENDOR_IDS = drivers.VENDOR_IDS
 
 
 def cli_found(provider: str) -> bool:
@@ -64,14 +42,6 @@ def cli_found(provider: str) -> bool:
     cli = PROVIDERS[p.cli_variant] if p.cli_variant else p
     return bool(cli.cli_command and shutil.which(cli.cli_command))
 
-GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models"
-ANTHROPIC_URL = "https://api.anthropic.com/v1/models"
-OPENAI_URL = "https://api.openai.com/v1/models"
-# Alias que el CLI resuelve al ultimo modelo de cada familia (no hay endpoint de listado).
-CLAUDE_CLI_MODELS = ("haiku", "opus", "sonnet")
-# Modelos de OpenAI que no sirven para agentes de texto.
-OPENAI_EXCLUDE = ("embedding", "tts", "whisper", "dall-e", "image", "moderation", "realtime",
-                  "audio", "transcribe", "search", "davinci", "babbage", "sora")
 
 CACHE_SECONDS = 600
 _cache: dict[str, tuple[float, list[dict]]] = {}
@@ -80,27 +50,26 @@ _cache_lock = threading.Lock()
 transport: httpx.BaseTransport | None = None
 
 
-def info(provider: str) -> ProviderInfo:
-    try:
-        return PROVIDERS[provider]
-    except KeyError as exc:
-        raise FactoryError(f"proveedor desconocido: {provider!r}") from exc
+def info(provider: str) -> Driver:
+    return drivers.get(provider)
 
 
 def _client() -> httpx.Client:
     return httpx.Client(timeout=15.0, transport=transport, follow_redirects=False)
 
 
-class ConnectionProblem(Exception):
-    def __init__(self, kind: str, message: str):
-        super().__init__(message)
-        self.kind = kind
-
-
 def _get(url: str, headers: dict | None = None, params: dict | None = None) -> dict:
+    return _send("GET", url, headers, params=params or {})
+
+
+def _post(url: str, body: dict, headers: dict | None = None) -> dict:
+    return _send("POST", url, headers, json=body)
+
+
+def _send(method: str, url: str, headers: dict | None, **kw) -> dict:
     try:
         with _client() as client:
-            r = client.get(url, headers=headers or {}, params=params or {})
+            r = client.request(method, url, headers=headers or {}, **kw)
     except httpx.TimeoutException as exc:
         raise ConnectionProblem("UNREACHABLE", "tiempo de espera agotado") from exc
     except httpx.HTTPError as exc:
@@ -130,56 +99,33 @@ def _require_url(provider: str) -> str:
     return url
 
 
+class _Http:
+    """HTTP del proveedor para su driver: credenciales resueltas y errores uniformes."""
+
+    def __init__(self, provider: str):
+        self.provider = provider
+
+    def get(self, url: str, headers: dict | None = None, params: dict | None = None) -> dict:
+        return _get(url, headers, params)
+
+    def post(self, url: str, body: dict, headers: dict | None = None) -> dict:
+        return _post(url, body, headers)
+
+    def catalog_models(self) -> list[dict]:
+        return model_catalog.models(info(self.provider).catalog)
+
+    def key(self) -> str | None:
+        return credentials.get_key(self.provider)
+
+    def require_key(self) -> str:
+        return _require_key(self.provider)
+
+    def require_url(self) -> str:
+        return _require_url(self.provider)
+
+
 def _fetch(provider: str) -> list[dict]:
-    if provider == "gemini":
-        key, models, token = _require_key(provider), [], None
-        for _ in range(20):  # paginado
-            params = {"pageSize": 1000, **({"pageToken": token} if token else {})}
-            data = _get(GEMINI_URL, {"x-goog-api-key": key}, params)
-            for m in data.get("models", []):
-                if "generateContent" not in m.get("supportedGenerationMethods", []):
-                    continue
-                mid = str(m.get("name", "")).removeprefix("models/")
-                models.append({"id": mid, "label": m.get("displayName") or mid})
-            token = data.get("nextPageToken")
-            if not token:
-                break
-        return models
-    if provider == "anthropic":
-        key, models, after = _require_key(provider), [], None
-        for _ in range(20):
-            params = {"limit": 1000, **({"after_id": after} if after else {})}
-            data = _get(ANTHROPIC_URL, {"x-api-key": key, "anthropic-version": "2023-06-01"},
-                        params)
-            for m in data.get("data", []):
-                models.append({"id": m["id"], "label": m.get("display_name") or m["id"],
-                               "created": m.get("created_at")})
-            if not data.get("has_more"):
-                break
-            after = data.get("last_id")
-        return models
-    if provider == "openai":
-        data = _get(OPENAI_URL, {"Authorization": f"Bearer {_require_key(provider)}"})
-        return [
-            {"id": m["id"], "label": m["id"], "created": m.get("created")}
-            for m in data.get("data", [])
-            if not any(x in m["id"].lower() for x in OPENAI_EXCLUDE)
-        ]
-    if provider == "ollama":
-        data = _get(f"{_require_url(provider)}/api/tags")
-        return [{"id": m["name"], "label": m["name"]} for m in data.get("models", [])]
-    if provider == "openai_compatible":
-        key = credentials.get_key(provider)
-        headers = {"Authorization": f"Bearer {key}"} if key else {}
-        base = _require_url(provider)
-        data = _get(f"{base}/models" if base.endswith("/v1") else f"{base}/v1/models", headers)
-        return [{"id": m["id"], "label": m["id"]} for m in data.get("data", [])]
-    if provider == "claude_cli":
-        if not shutil.which("claude"):
-            raise ConnectionProblem("NO_CLI", "no se encontro el ejecutable `claude` en el PATH")
-        return [{"id": m, "label": f"Claude {m.capitalize()} (alias del CLI)"}
-                for m in CLAUDE_CLI_MODELS]
-    raise FactoryError(f"proveedor desconocido: {provider!r}")
+    return info(provider).fetch_models(_Http(provider))
 
 
 def list_models(provider: str, refresh: bool = False) -> list[dict]:
@@ -189,10 +135,77 @@ def list_models(provider: str, refresh: bool = False) -> list[dict]:
         hit = _cache.get(provider)
         if hit and not refresh and time.time() - hit[0] < CACHE_SECONDS:
             return hit[1]
-    models = sorted(_fetch(provider), key=lambda m: m["id"])
+    driver = info(provider)
+    models = []
+    for m in _fetch(provider):
+        m = dict(m)
+        caps = m.pop("caps", None) or {}
+        if m.get("label") in (None, "", m["id"]):  # el proveedor no da nombre: catalogo
+            m["label"] = model_catalog.name(driver.catalog, m["id"]) or m["id"]
+        m["provider_caps"] = caps
+        models.append(m)
+    if not driver.cli:  # el CLI lista del catalogo: no hay nada propio que guardar
+        _store_caps(provider, {m["id"]: m["provider_caps"] for m in models})
+    models = [{k: v for k, v in m.items() if k != "provider_caps"} for m in models]
+    if not driver.cli:
+        models.sort(key=lambda m: m["id"])
     with _cache_lock:
         _cache[provider] = (time.time(), models)
     return models
+
+
+# ---------------------------------------------------------------- capacidades por modelo
+CAPS_FILE = "model-caps.json"
+_caps_lock = threading.Lock()
+
+
+def _caps_path():
+    return credentials.home() / CAPS_FILE
+
+
+def _read_caps() -> dict:
+    try:
+        data = json.loads(_caps_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _store_caps(provider: str, by_model: dict[str, ModelCaps]) -> None:
+    """Lo que publico el proveedor en su ultimo listado (reemplaza el anterior)."""
+    with _caps_lock:
+        data = _read_caps()
+        data[provider] = {mid: {k: c.spec() for k, c in caps.items()}
+                          for mid, caps in by_model.items() if caps}
+        path = _caps_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{CAPS_FILE}.tmp")
+        tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        tmp.replace(path)
+
+
+def _provider_caps(provider: str, model: str) -> ModelCaps:
+    raw = _read_caps().get(provider, {}).get(model) or {}
+    out: ModelCaps = {}
+    for key, c in raw.items():
+        if isinstance(c, dict):
+            choices = c.get("choices")
+            out[key] = OptionCap(c.get("supported"),
+                                 tuple(choices) if isinstance(choices, list) else None,
+                                 c.get("default"), "provider")
+    return out
+
+
+def model_caps(provider: str, model: str) -> ModelCaps:
+    """Capacidades del modelo para las opciones de su driver: rechazos de la prueba >
+    proveedor > catalogo > aceptaciones de la prueba."""
+    from .probe import options_supported  # perezoso: probe importa este modulo
+
+    if not model:
+        return {}
+    rejected, accepted = from_probe(options_supported(provider, model))
+    return merge(rejected, _provider_caps(provider, model),
+                 model_catalog.caps(info(provider).catalog, model), accepted)
 
 
 def clear_cache(provider: str | None = None) -> None:
@@ -215,9 +228,9 @@ def test_connection(provider: str) -> dict:
 
 def effective_temperature(provider: str, value: float | None,
                           supported: bool | None = True) -> float | None:
-    """Temperatura que realmente se envia: recortada al rango nativo del proveedor, o
-    None (no se envia) si el probe detecto que el modelo no la acepta."""
-    if value is None or supported is False or info(provider).cli:
-        return None  # el CLI no expone temperatura
-    lo, hi = info(provider).temperature_range
-    return min(max(float(value), lo), hi)
+    """Temperatura que realmente se envia (la resuelve el driver): recortada al rango nativo,
+    o None si el proveedor no la expone o el probe detecto que el modelo no la acepta."""
+    if value is None:
+        return None
+    caps = {"temperature": OptionCap(False, source="probe")} if supported is False else {}
+    return info(provider).resolve({"temperature": value}, caps).effective.get("temperature")

@@ -32,7 +32,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import activity, control
+from . import activity, control, drivers
 from .context import project, run_scope
 from .project import Limits
 
@@ -63,12 +63,10 @@ class TransientModelError(Exception):
     reanudar repitiendo el mismo comando --adk (curso §20)."""
 
 
-_TRANSIENT_MARKERS = (
-    "429", "503", "resource_exhausted", "unavailable", "high demand", "rate limit",
-    # anthropic / litellm (OpenAI, Ollama, compatibles): RateLimitError, 529 overloaded,
-    # ServiceUnavailableError. Auth / modelo inexistente NO son transitorios.
-    "ratelimit", "529", "overloaded", "serviceunavailable",
-)
+# 429/503 genericos + los textos propios que declara cada driver (resource_exhausted de
+# Gemini, 529 overloaded de Anthropic, ServiceUnavailableError de LiteLLM...).
+# Auth / modelo inexistente NO son transitorios.
+_TRANSIENT_MARKERS = drivers.transient_markers()
 
 
 def _probe_failed(model: tuple[str, str] | None, phase: str, exc: BaseException) -> None:
@@ -148,9 +146,9 @@ def invalid_answer(reco: str | None) -> str:
 
 
 def _retry_hint_seconds(exc: BaseException) -> int | None:
-    """Extrae RetryInfo.retryDelay ('20000s') de errores 429 de genai."""
-    m = re.search(r'retryDelay\D*(\d+)s', str(exc))
-    return int(m.group(1)) if m else None
+    """Segundos que el proveedor pide esperar (p. ej. RetryInfo.retryDelay de genai); lo
+    interpreta el driver que reconoce el formato."""
+    return drivers.retry_hint(str(exc))
 
 
 def _now() -> str:
@@ -413,9 +411,9 @@ class ADKExecutor(AgentExecutor):
                     )
                     _probe_failed(model, phase, exc)
                     raise TransientModelError(
-                        f"{phase}: cuota free-tier; reintentar en ~{hint // 60} min O "
-                        "cambiar el modelo en Ajustes (pool de quota distinto, p. ej. "
-                        "gemini-3.5-flash-lite); run resumible"
+                        f"{phase}: cuota agotada; reintentar en ~{hint // 60} min O "
+                        "cambiar el modelo en Ajustes (otro modelo o proveedor puede tener "
+                        "una cuota distinta); run resumible"
                     ) from exc
                 if attempt >= max_retries:
                     self._record_retries(

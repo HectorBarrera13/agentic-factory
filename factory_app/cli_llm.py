@@ -153,7 +153,7 @@ def response_schema(names: list[str]) -> dict:
 
 
 def argv(executable: str, model: str, system_file: str, schema: dict | None,
-         session: list[str] | None = None) -> list[str]:
+         session: list[str] | None = None, effort: str | None = None) -> list[str]:
     """`session`: `["--session-id", id]` (crear), `["--resume", id]` (continuar) o None
     (sin sesion guardada: probe, playground)."""
     args = [
@@ -167,6 +167,8 @@ def argv(executable: str, model: str, system_file: str, schema: dict | None,
         "--output-format", "stream-json", "--verbose",
         "--system-prompt-file", system_file,
     ]
+    if effort:
+        args += ["--effort", effort]
     if schema is not None:
         args += ["--json-schema", json.dumps(schema)]
     return args
@@ -342,6 +344,8 @@ class ClaudeCliLlm(BaseLlm):
     """`model`: alias del CLI (`sonnet`, `opus`, `haiku`) o id completo."""
 
     timeout: float = 600.0
+    # `--effort` del CLI (low..max); None = el de la sesion por defecto
+    effort: str | None = None
 
     async def generate_content_async(  # type: ignore[override]
         self, llm_request: LlmRequest, stream: bool = False  # noqa: ARG002
@@ -362,7 +366,8 @@ class ClaudeCliLlm(BaseLlm):
                 run = spawn or _real_spawn
                 try:
                     code, out, err = await run(
-                        argv(executable, self.model, str(system_file), schema, session),
+                        argv(executable, self.model, str(system_file), schema, session,
+                             self.effort),
                         stdin, str(cwd), child_env(), self.timeout)
                 except asyncio.TimeoutError as exc:
                     raise CliLlmError(

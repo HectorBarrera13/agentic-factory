@@ -6,7 +6,7 @@ import { api, type AppRunStatus, type ProjectConfig, type SessionInfo } from "@/
 import { AppProvider } from "@/lib/app-state";
 
 const config = {
-  agents: { provider: "gemini", model: "gemini-a", temperature: 0.2, roles: {} },
+  agents: { provider: "gemini", model: "gemini-a", options: { temperature: 0.2 }, roles: {} },
   run: { command: ["npm", "run", "dev"], cwd: "ui" },
 } as unknown as ProjectConfig;
 

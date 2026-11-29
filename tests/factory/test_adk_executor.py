@@ -174,6 +174,11 @@ def test_run_records_provider_model_and_effective_temperature(fake_model):
         "provider": "gemini", "model": agents_cfg.model_for("planner"),
         "temperature_requested": agents_cfg.temperature,
         "temperature_effective": agents_cfg.temperature,
+        # las opciones que resolvio el driver: pedidas, enviadas y por que no se envio alguna
+        # el esfuerzo "por defecto" se pide pero no se envia (lo decide el modelo)
+        "options_requested": {"temperature": agents_cfg.temperature, "effort": "default"},
+        "options_effective": {"temperature": agents_cfg.temperature},
+        "options_notes": {},
     }
     assert state["status"] == "PLANNING"  # registrar el modelo no es una transicion
 
@@ -181,8 +186,12 @@ def test_run_records_provider_model_and_effective_temperature(fake_model):
 def test_temperature_is_omitted_when_the_probe_says_the_model_rejects_it(fake_model,
                                                                          monkeypatch):
     llm, _tmp, _closed = fake_model
-    monkeypatch.setattr(agents, "temperature_supported", lambda p, m: False)
+    from factory_app.drivers.caps import OptionCap
+
+    monkeypatch.setattr(agents, "model_caps",
+                        lambda p, m: {"temperature": OptionCap(False, source="probe")})
     assert agents.make_planner_agent().generate_content_config.temperature is None
     assert agents.model_settings("planner")["temperature_effective"] is None
+    assert "rechazo" in agents.model_settings("planner")["options_notes"]["temperature"]
     ADKExecutor().run_agent("plan", {"change_id": "CR-001", "cr_text": "CR body"})
     assert llm.requests[-1].config.temperature is None

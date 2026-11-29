@@ -545,8 +545,12 @@ def test_providers_never_return_the_key(client, mock_http, monkeypatch):
     listing = client.get("/api/providers").text
     assert "SECRET" not in listing and "SECRET" not in r.text
     models = client.get("/api/providers/openai/models").json()
-    assert models == {"items": [{"id": "gpt-4.1", "label": "gpt-4.1", "created": None}],
-                      "error": None}
+    # el nombre y las capacidades salen del catalogo (OpenAI solo da el id)
+    item = models["items"][0]
+    assert models["error"] is None and len(models["items"]) == 1
+    assert (item["id"], item["label"]) == ("gpt-4.1", "GPT-4.1")
+    assert item["caps"]["temperature"] == {"supported": True, "choices": None,
+                                           "default": None, "source": "catalog"}
     assert client.delete("/api/providers/openai/key").json()["status"]["has_key"] is False
 
 
@@ -595,7 +599,7 @@ def test_probe_endpoint_and_probes_listing(client, monkeypatch):
             yield LlmResponse(content=types.Content(role="model",
                                                     parts=[types.Part(function_call=call)]))
 
-    monkeypatch.setattr(models, "build_llm", lambda p, m: ToolLlm())
+    monkeypatch.setattr(models, "build_llm", lambda p, m, options=None: ToolLlm())
     r = client.post("/api/models/probe", json={"provider": "ollama", "model": "llama3"})
     assert r.status_code == 200 and r.json()["status"] == "OK"
     listing = client.get("/api/models/probes").json()
@@ -607,7 +611,7 @@ def test_saving_config_probes_the_models_in_use(client, monkeypatch):
 
     launched = []
     monkeypatch.setattr(probe, "probe_in_background",
-                        lambda pairs, max_age=3600: launched.append(pairs) or [])
+                        lambda pairs, max_age=3600, options=None: launched.append(pairs) or [])
     cfg = client.get("/api/config").json()["config"]
     cfg["agents"] = {"provider": "ollama", "model": "llama3", "temperature": 0.2,
                      "roles": {"reviewer": {"provider": "openai", "model": "gpt-4.1"}}}

@@ -23,7 +23,36 @@ export interface AgentOverride {
   /** null = hereda (el acceso del default si es la misma empresa; si no, API) */
   access?: Access | null;
   model?: string | null;
-  temperature?: number | null;
+  /** solo las que cambian; cada clave ausente o null hereda la de `agents.options` */
+  options?: Record<string, OptionValue | null> | null;
+}
+
+export type OptionValue = boolean | number | string;
+
+/** Opcion de modelo que declara el driver (la UI la dibuja segun `kind`). */
+export interface OptionSpec {
+  key: string;
+  label: string;
+  kind: "number" | "choice" | "bool";
+  /** valor si nadie lo elige; null = no se envia */
+  default: OptionValue | null;
+  help: string;
+  min?: number | null;
+  max?: number | null;
+  step?: number | null;
+  presets?: { label: string; value: number }[];
+  choices?: { value: string; label: string }[];
+  /** valor de una opcion `choice` que significa "no enviar nada" */
+  unset?: string | null;
+}
+
+/** Si `when` cumple `op value`, `disables` no se envia (con su motivo). */
+export interface OptionRule {
+  when: string;
+  op: "==" | "!=";
+  value: OptionValue;
+  disables: string;
+  reason: string;
 }
 
 export interface ProviderStatus {
@@ -42,6 +71,8 @@ export interface ApiAccess {
   status: ProviderStatus;
   /** tiene la clave (o la URL) minima para usarse */
   configured: boolean;
+  options: OptionSpec[];
+  rules: OptionRule[];
 }
 
 export interface CliAccess {
@@ -51,6 +82,8 @@ export interface CliAccess {
   description: string;
   /** el ejecutable esta en el PATH */
   found: boolean;
+  options: OptionSpec[];
+  rules: OptionRule[];
 }
 
 export interface ProviderInfo {
@@ -78,10 +111,24 @@ export interface ConnectionTest {
   models: number;
 }
 
+/** Lo que un modelo concreto admite de una opcion (proveedor > models.dev > prueba). */
+export interface OptionCap {
+  /** null = no se sabe (se ofrece todo y "Probar" confirma) */
+  supported: boolean | null;
+  /** niveles del modelo (opciones choice); null = todos los del proveedor */
+  choices: string[] | null;
+  /** nivel que usa el modelo si no se envia nada */
+  default: string | null;
+  source: "provider" | "catalog" | "probe" | null;
+}
+
 export interface ModelEntry {
   id: string;
   label: string;
   created?: string | number | null;
+  /** alias del CLI (no se sabe a que version apunta) */
+  alias?: boolean;
+  caps?: Record<string, OptionCap>;
 }
 
 export type ProbeStatus = "OK" | "NO_TOOLS" | "NO_ACCESS" | "QUOTA" | "INVALID_KEY" | "ERROR";
@@ -92,6 +139,8 @@ export interface ProbeResult {
   status: ProbeStatus;
   message: string;
   temperature_supported: boolean | null;
+  /** opciones probadas con el modelo: true = la acepto, false = la rechazo */
+  options_supported?: Record<string, boolean>;
   at: number;
   seconds: number;
   /** "run": el resultado viene de una fase real que agoto la cuota, no de la prueba. */
@@ -141,7 +190,8 @@ export interface ProjectConfig {
     provider: ProviderId;
     access: Access;
     model: string;
-    temperature: number;
+    /** opciones del modelo (temperatura, esfuerzo...); las declara el driver */
+    options: Record<string, OptionValue>;
     roles: Record<string, AgentOverride>;
   };
   limits: { verify_rounds: number; review_rounds: number; clarification_rounds: number; attempts: number };
@@ -618,6 +668,8 @@ export const api = {
       "GET",
       `/api/providers/${enc(id)}/models?${q({ refresh: String(refresh) })}`,
     ),
+  modelCaps: (provider: RuntimeProviderId, model: string) =>
+    request<Record<string, OptionCap>>("GET", `/api/models/caps?${q({ provider, model })}`),
   probes: () => request<Probes>("GET", "/api/models/probes"),
   modelsInUse: () => request<{ items: ModelInUse[] }>("GET", "/api/models/in-use"),
   probe: (provider: RuntimeProviderId, model: string) =>

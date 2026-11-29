@@ -9,7 +9,7 @@ import { api, type CrInfo, type Meta, type ProjectConfig, type RunDetail, type R
 import { AppProvider } from "@/lib/app-state";
 
 const config = {
-  agents: { provider: "gemini", model: "gemini-a", temperature: 0.2, roles: {} },
+  agents: { provider: "gemini", model: "gemini-a", options: { temperature: 0.2 }, roles: {} },
 } as unknown as ProjectConfig;
 
 const PO = { id: "p1", name: "Ana", roles: ["product owner"] };

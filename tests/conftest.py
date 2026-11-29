@@ -52,4 +52,5 @@ def _isolated_user_home(request, tmp_path, monkeypatch):
                 monkeypatch.delenv(var, raising=False)
     providers.clear_cache()
     if not request.node.get_closest_marker("real_probe"):
-        monkeypatch.setattr(probe, "probe_in_background", lambda pairs, max_age=3600: [])
+        monkeypatch.setattr(probe, "probe_in_background",
+                            lambda pairs, max_age=3600, options=None: [])

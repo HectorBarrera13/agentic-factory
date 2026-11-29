@@ -6,6 +6,7 @@ import {
   errorMessage,
   probeKey,
   type ModelEntry,
+  type OptionCap,
   type ProbeResult,
   type Probes,
   type RuntimeProviderId,
@@ -32,6 +33,32 @@ function fetchModels(provider: RuntimeProviderId, refresh = false): Promise<Mode
 
 export function resetModelCache() {
   cache.clear();
+  capsCache.clear();
+}
+
+const capsCache = new Map<string, Promise<Record<string, OptionCap>>>();
+
+/**
+ * Lo que admite el modelo elegido: el de la lista del proveedor, o (si se escribio a mano)
+ * se pregunta al backend. undefined = sin modelo o aun cargando.
+ */
+export function useModelCaps(provider: RuntimeProviderId, model: string, version = 0): Record<string, OptionCap> | undefined {
+  const models = useModels(provider, version);
+  const listed = models.items.find((m) => m.id === model);
+  const [typed, setTyped] = React.useState<{ key: string; caps: Record<string, OptionCap> } | null>(null);
+  const key = probeKey(provider, model);
+  React.useEffect(() => {
+    if (!model || models.loading || listed) return;
+    let alive = true;
+    if (!capsCache.has(key)) capsCache.set(key, api.modelCaps(provider, model).catch(() => ({})));
+    capsCache.get(key)!.then((caps) => alive && setTyped({ key, caps }));
+    return () => {
+      alive = false;
+    };
+  }, [key, provider, model, models.loading, listed]);
+  if (!model) return undefined;
+  if (listed) return listed.caps ?? {};
+  return typed?.key === key ? typed.caps : undefined;
 }
 
 export function useModels(provider: RuntimeProviderId, version = 0) {

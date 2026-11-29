@@ -6,7 +6,7 @@ import { AccessSelect } from "@/features/settings/ProviderSelect";
 import { ProvidersPanel } from "@/features/settings/ProvidersPanel";
 import { RoleChips } from "@/features/settings/SettingsView";
 import { TemperatureField } from "@/features/settings/TemperatureField";
-import { api, type CliAccess, type Probes, type ProviderInfo, type ProviderStatus } from "@/lib/api";
+import { api, type CliAccess, type OptionSpec, type Probes, type ProviderInfo, type ProviderStatus } from "@/lib/api";
 
 const none: ProviderStatus = { has_key: false, key_source: "none", last4: null, url: null, url_source: "none" };
 
@@ -25,7 +25,11 @@ const provider = (over: Partial<ProviderInfo> & { cli?: CliAccess | null }): Pro
     ...rest,
   };
   const configured = base.needs_key ? base.status.has_key : Boolean(base.status.url);
-  const api = { needs_key: base.needs_key, needs_url: base.needs_url, key_optional: base.key_optional, default_url: base.default_url, status: base.status, configured };
+  const temperature: OptionSpec = {
+    key: "temperature", label: "Temperatura", kind: "number", default: 0.2, help: "",
+    min: base.temperature_range[0], max: base.temperature_range[1], step: 0.05, presets: [],
+  };
+  const api = { needs_key: base.needs_key, needs_url: base.needs_url, key_optional: base.key_optional, default_url: base.default_url, status: base.status, configured, options: [temperature], rules: [] };
   return { ...base, access: { api, cli }, available: configured || Boolean(cli?.found) };
 };
 
@@ -176,7 +180,7 @@ describe("RoleChips", () => {
 });
 
 describe("AccessSelect", () => {
-  const cli: CliAccess = { id: "claude_cli", label: "Claude Code", description: "", found: true };
+  const cli: CliAccess = { id: "claude_cli", label: "Claude Code", description: "", found: true, options: [], rules: [] };
 
   it("solo con el CLI listo: la API queda bloqueada y el CLI es solo guia", async () => {
     const onChange = vi.fn();

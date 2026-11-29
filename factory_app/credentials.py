@@ -17,21 +17,17 @@ import os
 import threading
 from pathlib import Path
 
+from . import drivers
 from .roles import FactoryError
 
 FILE = "credentials.json"
 
-# proveedor -> (variables de clave por prioridad, variable de url)
+# proveedor -> (variables de clave por prioridad, variable de url); lo declara cada driver.
+# Sin clave ni URL (p. ej. claude_cli): usa el login de su CLI.
 ENV_VARS: dict[str, tuple[tuple[str, ...], str | None]] = {
-    "gemini": (("GEMINI_API_KEY", "GOOGLE_API_KEY"), None),
-    "anthropic": (("ANTHROPIC_API_KEY",), None),
-    "openai": (("OPENAI_API_KEY",), None),
-    "ollama": ((), "OLLAMA_HOST"),
-    "openai_compatible": (("OPENAI_COMPATIBLE_API_KEY",), "OPENAI_COMPATIBLE_BASE_URL"),
-    # sin clave ni URL: usa el login del CLI `claude` (suscripcion)
-    "claude_cli": ((), None),
+    pid: (d.key_vars, d.url_var) for pid, d in drivers.REGISTRY.items()
 }
-DEFAULT_URLS = {"ollama": "http://localhost:11434"}
+DEFAULT_URLS = {pid: d.default_url for pid, d in drivers.REGISTRY.items() if d.default_url}
 
 _lock = threading.Lock()
 # variables que pusimos nosotros desde el archivo (no son "reales" del entorno)

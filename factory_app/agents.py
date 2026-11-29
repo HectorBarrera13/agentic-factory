@@ -15,13 +15,11 @@ Configuracion comun:
 """
 
 from google.adk.agents.llm_agent import LlmAgent
-from google.genai import types
 
-from . import loop_guard
+from . import drivers, loop_guard
 from .audit import record_tool_call, record_tool_error, record_tool_start
 from .context import project
 from .models import build_llm
-from .probe import temperature_supported
 from .prompts import (
     CODER_INSTRUCTION,
     EVIDENCE_INSTRUCTION,
@@ -32,7 +30,7 @@ from .prompts import (
     TEST_ANALYST_INSTRUCTION,
     render,
 )
-from .providers import effective_temperature
+from .providers import model_caps
 from .tools import (
     inspect_git_diff,
     list_repo_files,
@@ -56,33 +54,29 @@ ROLE_OF = {
 }
 
 
-def _model(role: str):
-    # Sin reintentos internos del SDK (genai attempts=1, anthropic/litellm 0): el backoff
-    # del orquestador es el unico que reintenta (evita reintentos multiplicados).
-    return build_llm(*project().config.agents.provider_model_for(role))
-
-
 def model_settings(role: str) -> dict:
-    """Proveedor, modelo y temperatura pedida/efectiva de un rol (va a la evidencia)."""
+    """Proveedor, modelo y opciones pedidas/efectivas de un rol (va a la evidencia). Las
+    resuelve el driver: rango nativo, lo que el modelo rechazo en su prueba y sus reglas."""
     agents = project().config.agents
     provider, model = agents.provider_model_for(role)
-    requested = agents.temperature_for(role)
-    effective = effective_temperature(
-        provider, requested, temperature_supported(provider, model))
-    return {"provider": provider, "model": model, "temperature_requested": requested,
-            "temperature_effective": effective}
+    resolved = drivers.get(provider).resolve(agents.options_for(role),
+                                             model_caps(provider, model))
+    return {"provider": provider, "model": model,
+            "temperature_requested": agents.temperature_for(role),
+            "temperature_effective": resolved.effective.get("temperature"),
+            "options_requested": resolved.requested,
+            "options_effective": resolved.effective,
+            "options_notes": resolved.notes}
 
 
 def _agent(name: str, description: str, instruction: str, tools: list, output_key: str):
     role = ROLE_OF[name]
-    temperature = model_settings(role)["temperature_effective"]
-    config = types.GenerateContentConfig(
-        # None = no se envia (el probe detecto que el modelo no acepta temperatura)
-        **({} if temperature is None else {"temperature": temperature})
-    )
+    settings = model_settings(role)
+    # solo lo que se envia de verdad (una opcion rechazada o desactivada no va)
+    config = drivers.get(settings["provider"]).request_config(settings["options_effective"])
     return LlmAgent(
         name=name,
-        model=_model(role),
+        model=build_llm(settings["provider"], settings["model"], settings["options_effective"]),
         description=description,
         instruction=render(instruction, project()),
         tools=list(tools),

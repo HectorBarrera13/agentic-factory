@@ -19,6 +19,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from . import drivers as _drivers
+from .drivers.options import DEFAULT_TEMPERATURE
+
 CONFIG_DIR = ".factory"
 CONFIG_FILE = "config.toml"
 ROLES = ("intake", "planner", "coder", "test_analyst", "reviewer", "security", "evidence")
@@ -39,11 +42,12 @@ DEFAULT_GATE_ROLES: dict[str, list[str]] = {
 ROLE_CATALOG = ("product owner", "tech lead", "human reviewer", "reviewer", "release manager")
 # Proveedores de modelos por EMPRESA (ver factory_app/providers.py). Cada uno se usa por API;
 # los que ademas tienen un CLI (suscripcion) lo eligen con `access = "cli"`.
-PROVIDER_IDS = ("gemini", "anthropic", "openai", "ollama", "openai_compatible")
-ProviderId = Literal["gemini", "anthropic", "openai", "ollama", "openai_compatible"]
+# El catalogo sale de los drivers (factory_app/drivers/): un proveedor nuevo no se toca aqui.
+PROVIDER_IDS: tuple[str, ...] = _drivers.VENDOR_IDS
+ProviderId = Literal[PROVIDER_IDS]  # type: ignore[valid-type]
 Access = Literal["api", "cli"]
 # empresa -> id de ejecucion de su CLI (models.build_llm, providers, probe, sesiones)
-CLI_VARIANTS = {"anthropic": "claude_cli"}
+CLI_VARIANTS: dict[str, str] = _drivers.CLI_VARIANTS
 # configs anteriores guardaban el CLI como proveedor propio
 LEGACY_CLI_IDS = {cli: vendor for vendor, cli in CLI_VARIANTS.items()}
 
@@ -236,14 +240,50 @@ class Git(BaseModel):
         return v
 
 
+def _legacy_options(data: object) -> object:
+    """`temperature = x` (formato anterior) -> `options.temperature = x`."""
+    if isinstance(data, dict) and "temperature" in data:
+        data = dict(data)
+        value = data.pop("temperature")
+        if value is not None:
+            data["options"] = {"temperature": value, **(data.get("options") or {})}
+    return data
+
+
+def _legacy(data: object) -> object:
+    return _legacy_options(_legacy_cli(data))
+
+
+OptionValue = bool | float | str
+
+
+def _check_options(runtime: str, values: dict[str, OptionValue | None] | None,
+                   where: str) -> None:
+    """Valida contra lo que declara el driver; una opcion que no declara se conserva (puede
+    venir heredada de otro proveedor) pero no se envia."""
+    driver = _drivers.get(runtime)
+    for key, value in (values or {}).items():
+        opt = driver.option(key)
+        if opt is not None and value is not None:
+            try:
+                opt.check(value)
+            except ValueError as exc:
+                raise ValueError(f"{where}: {exc}") from None
+
+
 class AgentSettings(BaseModel):
     # None = hereda el valor por defecto de [agents]
     provider: ProviderId | None = None
     access: Access | None = None
     model: str | None = None
-    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    # solo las que cambian; cada clave hereda la de [agents.options] si no esta aqui
+    options: dict[str, OptionValue | None] | None = None
 
-    _legacy = model_validator(mode="before")(classmethod(lambda cls, data: _legacy_cli(data)))
+    _legacy = model_validator(mode="before")(classmethod(lambda cls, data: _legacy(data)))
+
+    @property
+    def temperature(self) -> float | None:  # compatibilidad
+        return (self.options or {}).get("temperature")  # type: ignore[return-value]
 
     @field_validator("model")
     @classmethod
@@ -256,10 +296,11 @@ class AgentSettings(BaseModel):
 
 
 class Agents(BaseModel):
-    provider: ProviderId = "gemini"
+    provider: ProviderId = _drivers.DEFAULT_PROVIDER  # type: ignore[assignment]
     access: Access = "api"
-    model: str = "gemini-3.8-flash"
-    temperature: float = Field(default=0.2, ge=0.0, le=2.0)
+    model: str = _drivers.DEFAULT_MODEL
+    # opciones del modelo que declara el driver (temperatura, esfuerzo...); vacio = defaults
+    options: dict[str, OptionValue] = Field(default_factory=dict)
     roles: dict[str, AgentSettings] = Field(default_factory=dict)
 
     @field_validator("model")
@@ -270,13 +311,15 @@ class Agents(BaseModel):
             raise ValueError("nombre de modelo vacio o con espacios")
         return v
 
-    _legacy = model_validator(mode="before")(classmethod(lambda cls, data: _legacy_cli(data)))
+    _legacy = model_validator(mode="before")(classmethod(lambda cls, data: _legacy(data)))
 
     @model_validator(mode="after")
     def _override_needs_model(self) -> Agents:
         _check_access(self.provider, self.access, "agentes")
+        _check_options(runtime_provider(self.provider, self.access), self.options, "agentes")
         for role, s in self.roles.items():
             _check_access(s.provider or self.provider, s.access, f"agente {role!r}")
+            _check_options(self.provider_for(role), s.options, f"agente {role!r}")
             changes = s.provider and s.provider != self.provider
             if (changes or self.access_for(role) != self.access) and not s.model:
                 raise ValueError(
@@ -322,9 +365,27 @@ class Agents(BaseModel):
                 seen.append(pair)
         return seen
 
+    def options_in_use(self, provider: str, model: str) -> dict[str, OptionValue]:
+        """Opciones pedidas por los roles que usan (proveedor, modelo): lo que su prueba
+        debe intentar enviar (si dos roles piden valores distintos, gana el primero)."""
+        out: dict[str, OptionValue] = {}
+        for role in ROLES:
+            if self.provider_model_for(role) == (provider, model):
+                for k, v in self.options_for(role).items():
+                    out.setdefault(k, v)
+        return out
+
+    def options_for(self, role: str) -> dict[str, OptionValue]:
+        """Opciones pedidas para el rol: las por defecto con las suyas encima."""
+        own = (self.roles.get(role) or AgentSettings()).options or {}
+        return {**self.options, **{k: v for k, v in own.items() if v is not None}}
+
+    @property
+    def temperature(self) -> float:  # compatibilidad: la temperatura por defecto
+        return float(self.options.get("temperature", DEFAULT_TEMPERATURE))
+
     def temperature_for(self, role: str) -> float:
-        override = (self.roles.get(role) or AgentSettings()).temperature
-        return self.temperature if override is None else override
+        return float(self.options_for(role).get("temperature", DEFAULT_TEMPERATURE))
 
 
 class Limits(BaseModel):
