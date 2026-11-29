@@ -1,8 +1,8 @@
-"""Sesiones del CLI `claude` por (CR, rol): `runs/<CR>/cli-sessions.json`.
+"""Sesiones de proveedor CLI (`claude_cli`, `agy_cli`) por (CR, rol): `runs/<CR>/cli-sessions.json`.
 
-Con el proveedor `claude_cli`, cada rol de un CR conversa en UNA sesion del CLI (`--session-id`
-la crea, `--resume` la continua). Asi, dentro de una fase, cada turno envia solo lo nuevo
-(el resultado de la tool) en vez de todo el historial, y entre fases del mismo CR el rol
+Con proveedores CLI, cada rol de un CR conversa en UNA sesion del CLI (`--session-id`/`--resume`
+en Claude, `--conversation` en Antigravity). Asi, dentro de una fase, cada turno envia solo lo
+nuevo (el resultado de la tool) en vez de todo el historial, y entre fases del mismo CR el rol
 recuerda lo suyo (el Coder su implement al hacer el fix; el Reviewer su revision previa).
 Nunca se comparte entre roles ni entre CRs: un CR nuevo empieza de cero.
 
@@ -10,7 +10,8 @@ El orquestador fija el rol y el run de la fase con `bound(...)` (ContextVar: `as
 la copia al task de la fase). Sin binding (probe, playground) el adaptador no persiste nada.
 
 Registro por rol (sin secretos):
-  session_id  id de la sesion del CLI
+  session_id  id de la sesion / conversacion del CLI
+  provider    id del driver CLI (`claude_cli`, `agy_cli`, ...)
   model       modelo con el que se creo (otro modelo => sesion nueva)
   phase       huella del primer mensaje de la fase en curso
   sent        cuantos `contents` de ADK de esa fase ya estan en la sesion
@@ -29,25 +30,77 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 FILE = "cli-sessions.json"
 
 _binding: ContextVar[tuple[Path, str] | None] = ContextVar("cli_session_binding", default=None)
+_resources: ContextVar[dict[str, Any] | None] = ContextVar("cli_session_resources", default=None)
 _lock = threading.Lock()
 
 
 @contextmanager
 def bound(run_dir: Path, role: str) -> Iterator[None]:
-    """Durante la fase, las llamadas a `claude_cli` usan la sesion de `role` en `run_dir`."""
+    """Durante la fase, las llamadas de CLI usan la sesion de `role` en `run_dir`."""
     token = _binding.set((Path(run_dir), role))
+    bag: dict[str, Any] = {}
+    res_token = _resources.set(bag)
     try:
         yield
     finally:
+        for res in list(bag.values()):
+            close_sync = getattr(res, "close_sync", None)
+            if callable(close_sync):
+                try:
+                    close_sync()
+                except Exception:  # noqa: BLE001
+                    pass
+        bag.clear()
+        _resources.reset(res_token)
         _binding.reset(token)
 
 
 def current() -> tuple[Path, str] | None:
     return _binding.get()
+
+
+def get_resource(key: str) -> Any:
+    bag = _resources.get()
+    return None if bag is None else bag.get(key)
+
+
+def set_resource(key: str, resource: Any) -> None:
+    bag = _resources.get()
+    if bag is not None:
+        bag[key] = resource
+
+
+def pop_resource(key: str) -> Any:
+    bag = _resources.get()
+    return None if bag is None else bag.pop(key, None)
+
+
+async def aclose() -> None:
+    """Cierra limpiamente procesos persistentes de la fase antes de cerrar el loop."""
+    bag = _resources.get()
+    if not bag:
+        return
+    items = list(bag.values())
+    bag.clear()
+    for res in items:
+        closer = getattr(res, "aclose", None)
+        if callable(closer):
+            try:
+                await closer()
+            except Exception:  # noqa: BLE001
+                pass
+        else:
+            close_sync = getattr(res, "close_sync", None)
+            if callable(close_sync):
+                try:
+                    close_sync()
+                except Exception:  # noqa: BLE001
+                    pass
 
 
 def fingerprint(blocks: list[str]) -> str:

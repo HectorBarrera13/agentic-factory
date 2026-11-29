@@ -166,6 +166,40 @@ def test_tool_call_becomes_an_adk_function_call(fake):
     assert resp.usage_metadata.candidates_token_count == 5
 
 
+def test_tool_calls_batch_becomes_multiple_adk_function_calls(fake):
+    fake([_init(), _result({
+        "kind": "tool_calls",
+        "text": "leo dos",
+        "calls": [
+            {"tool": "read_file", "args": {"relative_path": "a.py"}},
+            {"tool": "read_file", "args": {"relative_path": "b.py"}},
+        ],
+    })])
+    resp = _run(_request())
+    text, first, second = resp.content.parts
+    assert text.text == "leo dos"
+    assert first.function_call.name == "read_file"
+    assert first.function_call.args == {"relative_path": "a.py"}
+    assert second.function_call.args == {"relative_path": "b.py"}
+    assert first.function_call.id != second.function_call.id
+
+
+@pytest.mark.parametrize(
+    ("structured", "message"),
+    [
+        ({"kind": "tool_calls", "calls": []}, "sin lista de llamadas"),
+        (
+            {"kind": "tool_calls", "calls": [{"tool": "rm_rf", "args": {}}]},
+            "herramienta desconocida",
+        ),
+    ],
+)
+def test_invalid_tool_calls_batch_is_rejected(fake, structured, message):
+    fake([_init(), _result(structured)])
+    with pytest.raises(CliLlmError, match=message):
+        _run(_request())
+
+
 def test_final_text(fake):
     fake([_init(), _result({"kind": "text", "text": "RECOMMENDATION: PROCEED"})])
     resp = _run(_request())

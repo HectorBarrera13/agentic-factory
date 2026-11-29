@@ -144,7 +144,7 @@ def list_models(provider: str, refresh: bool = False) -> list[dict]:
             m["label"] = model_catalog.name(driver.catalog, m["id"]) or m["id"]
         m["provider_caps"] = caps
         models.append(m)
-    if not driver.cli:  # el CLI lista del catalogo: no hay nada propio que guardar
+    if not driver.cli or any(m["provider_caps"] for m in models):
         _store_caps(provider, {m["id"]: m["provider_caps"] for m in models})
     models = [{k: v for k, v in m.items() if k != "provider_caps"} for m in models]
     if not driver.cli:
