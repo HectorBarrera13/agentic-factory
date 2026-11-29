@@ -45,8 +45,8 @@ export function ProviderSelect({
   );
 }
 
-/** API o CLI: solo para empresas que tienen los dos. Un acceso no listo se puede elegir igual
- * (se configura despues), pero se marca. */
+/** API o CLI: solo para empresas que tienen los dos. Solo se elige entre los accesos
+ * configurados; uno sin configurar queda bloqueado. */
 export function AccessSelect({
   label,
   provider,
@@ -71,19 +71,24 @@ export function AccessSelect({
       {options.map((o) => {
         const ready = accessReady(provider, o.id);
         const on = value === o.id;
+        // un acceso sin configurar no se puede elegir; si es el unico listo, el selector
+        // queda como guia de cual se usa
+        const locked = !ready && !on;
         return (
           <button
             key={o.id}
             type="button"
             role="radio"
             aria-checked={on}
-            title={o.title + (ready ? "" : " · sin configurar")}
+            disabled={locked}
+            title={o.title + (ready ? "" : " · sin configurar: configúralo en Proveedores")}
             onClick={() => onChange(o.id)}
             className={cn(
               "rounded px-3 text-xs font-medium transition-colors",
               on ? "bg-selected text-primary ring-1 ring-selected-ring" : "text-muted-foreground hover:bg-accent hover:text-foreground",
               on && inherited && "opacity-70",
-              !ready && "line-through decoration-muted-foreground/60",
+              locked && "cursor-not-allowed opacity-40 hover:bg-transparent hover:text-muted-foreground",
+              on && !ready && "text-warning ring-warning/50",
             )}
           >
             {o.text}

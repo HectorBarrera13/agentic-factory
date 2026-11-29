@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ModelPicker, resetModelCache } from "@/features/settings/ModelPicker";
+import { AccessSelect } from "@/features/settings/ProviderSelect";
 import { ProvidersPanel } from "@/features/settings/ProvidersPanel";
 import { RoleChips } from "@/features/settings/SettingsView";
 import { TemperatureField } from "@/features/settings/TemperatureField";
@@ -171,5 +172,28 @@ describe("RoleChips", () => {
   it("un gate no puede quedarse sin roles", () => {
     render(<RoleChips label="Roles plan" catalog={catalog} value={["tech lead"]} onChange={vi.fn()} keepOne />);
     expect(screen.getByRole("button", { name: "Tech Lead" })).toBeDisabled();
+  });
+});
+
+describe("AccessSelect", () => {
+  const cli: CliAccess = { id: "claude_cli", label: "Claude Code", description: "", found: true };
+
+  it("solo con el CLI listo: la API queda bloqueada y el CLI es solo guia", async () => {
+    const onChange = vi.fn();
+    render(<AccessSelect label="Acceso" provider={provider({ cli })} value="cli" onChange={onChange} />);
+    const apiOpt = screen.getByRole("radio", { name: "API" });
+    expect(apiOpt).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "CLI" })).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(apiOpt);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("con API y CLI listos se elige cualquiera", async () => {
+    const onChange = vi.fn();
+    const both = provider({ cli, status: { ...none, has_key: true, key_source: "file", last4: "1234" } });
+    render(<AccessSelect label="Acceso" provider={both} value="cli" onChange={onChange} />);
+    expect(screen.getByRole("radio", { name: "API" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("radio", { name: "API" }));
+    expect(onChange).toHaveBeenCalledWith("api");
   });
 });
