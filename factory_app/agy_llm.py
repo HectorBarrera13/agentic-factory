@@ -25,32 +25,19 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import shutil
 import tempfile
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from google.adk.models.base_llm import BaseLlm
-from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
-from . import cli_sessions, credentials, probe
-from .cli_llm import (
-    NEW_PHASE,
-    CliLlmError,
-    Spawn,
-    _join,
-    _real_spawn,
-    build_structured_response,
-    content_text,
-    declarations,
-    render,
-    response_schema,
-    system_prompt,
-)
+from . import cli_protocol, cli_sessions
+from .cli_base import CliLlmBase, OneShot, SessionPlan, Transport, Turn, scratch_dir, workdir
+from .cli_protocol import CliLlmError, Spawn, build_structured_response, real_spawn
 from .drivers.agy_cli import EFFORTS
 
 EXECUTABLE = "agy"
@@ -79,7 +66,7 @@ AGY_PREAMBLE = (
     "MCP): estan bloqueadas. Sigue UNICAMENTE las instrucciones y el protocolo de abajo.\n\n"
 )
 
-# Inyectable en tests (misma firma que cli_llm.Spawn); None = subprocess real.
+# Inyectable en tests (ver `cli_protocol.Spawn`); None = subprocess real.
 spawn: Spawn | None = None
 # Inyectable en tests para sesiones persistentes por fase; None = _PersistentAgySession.
 open_session: Callable[..., Any] | None = None
@@ -96,9 +83,7 @@ def find_executable() -> str | None:
 
 
 def child_env() -> dict:
-    env = {k: v for k, v in os.environ.items() if k not in STRIPPED_ENV}
-    env["PYTHONIOENCODING"] = "utf-8"
-    return env
+    return cli_protocol.child_env(STRIPPED_ENV)
 
 
 def _base_model(model: str) -> str:
@@ -240,43 +225,6 @@ def to_response(result: dict, tool_names: set[str] | None) -> LlmResponse:
 
 
 # ---------------------------------------------------------------- ejecucion y sesion
-def _workdir() -> Path:
-    """Carpeta vacia y estable para las sesiones guardadas (fuera de cualquier repo)."""
-    path = credentials.home() / "agy-cli" / "cwd"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def plan_session(
-    record: dict | None,
-    model: str,
-    texts: list[str],
-) -> tuple[str | None, str, bool, bool]:
-    """Decide como hablar con la conversacion de `agy` del rol.
-
-    Devuelve `(conversation_id, body, is_new, include_system)`:
-    - sin registro, otro proveedor u otro modelo -> conversacion nueva (`None`) y toda la fase
-    - misma fase y el prefijo ya enviado coincide -> `--conversation <id>` y solo lo nuevo
-    - otra fase (o la fase se repitio) -> `--conversation <id>`, fase entera e instrucciones
-    """
-    if (
-        record is None
-        or _base_model(str(record.get("model") or "")) != _base_model(model)
-        or record.get("provider") != "agy_cli"
-    ):
-        return None, _join(texts), True, True
-    sid = record["session_id"]
-    sent = int(record.get("sent") or 0)
-    same_phase = bool(texts) and record.get("phase") == cli_sessions.fingerprint(texts[:1])
-    if (
-        same_phase
-        and 0 < sent < len(texts)
-        and record.get("prefix") == cli_sessions.fingerprint(texts[:sent])
-    ):
-        return sid, _join(texts[sent:]), False, False
-    return sid, _join([NEW_PHASE, *texts]), False, True
-
-
 async def _real_cleanup(executable: str, conversation_id: str) -> None:
     """Elimina conversaciones efimeras (`probe`, playground) que `agy` guarda en disco."""
     try:
@@ -462,202 +410,106 @@ class _PersistentAgySession:
                 pass
 
 
-class AgyCliLlm(BaseLlm):
+class _PhaseProcess:
+    """Transporte persistente: el proceso `agy` vivo de la fase (en el saco de recursos de
+    `cli_sessions`, que lo cierra al terminar la fase). Se reabre si cambia la conversacion,
+    el modelo, el esfuerzo o el esquema, o si el proceso murio."""
+
+    def __init__(self, llm: AgyCliLlm, executable: str, turn: Turn, cwd: Path):
+        self.llm, self.executable, self.turn, self.cwd = llm, executable, turn, cwd
+        schema_key = json.dumps(turn.schema, sort_keys=True) if turn.schema is not None else ""
+        self.key = (llm.model, llm.effort, schema_key, str(cwd))
+
+    async def send(self, plan: SessionPlan, effort: str | None) -> dict:
+        session = cli_sessions.get_resource(_SESSION_RESOURCE_KEY)
+        reuse = (
+            session is not None
+            and session.alive
+            and session.key == self.key
+            and not plan.is_new
+            and plan.session_id == session.conversation_id
+        )
+        if not reuse:
+            if session is not None:
+                cli_sessions.pop_resource(_SESSION_RESOURCE_KEY)
+                await session.aclose()
+            factory = open_session or _PersistentAgySession
+            session = factory(self.executable, self.llm.model, effort, self.turn.schema,
+                              plan.session_id, self.cwd, self.llm.timeout, key=self.key)
+            await session.start()
+            cli_sessions.set_resource(_SESSION_RESOURCE_KEY, session)
+        prompt = build_prompt(self.turn.system, plan.body, plan.include_system)
+        try:
+            return await session.send_turn(prompt, self.llm.timeout)
+        except Exception:
+            if cli_sessions.get_resource(_SESSION_RESOURCE_KEY) is session:
+                cli_sessions.pop_resource(_SESSION_RESOURCE_KEY)
+            await session.aclose()
+            raise
+
+
+class AgyCliLlm(CliLlmBase):
     """`model`: slug devuelto por `agy models` (p. ej. `gemini-3.8-flash`)."""
 
-    timeout: float = 600.0
-    effort: str | None = None
+    provider_id = "agy_cli"
+    command = EXECUTABLE
 
-    async def generate_content_async(  # type: ignore[override]
-        self,
-        llm_request: LlmRequest,
-        stream: bool = False,  # noqa: ARG002
-    ) -> AsyncGenerator[LlmResponse, None]:
-        executable = find_executable()
-        if not executable:
-            raise CliLlmError("no se encontro el ejecutable `agy` en el PATH")
-        names = [d.name for d in declarations(llm_request) if d.name]
-        schema = response_schema(names) if names else None
-        tool_names = set(names) if names else None
-        binding = cli_sessions.current()
-        texts = [content_text(c) for c in llm_request.contents]
-        sys_text = system_prompt(llm_request)
+    def _executable(self) -> str | None:
+        return find_executable()
 
-        if binding is None or spawn is not None:
-            with tempfile.TemporaryDirectory(prefix="factory-agy-cli-") as tmp:
-                tmp_dir = Path(tmp)
-                settings_file = tmp_dir / "settings.json"
-                settings_file.write_text(json.dumps(STRICT_SETTINGS), encoding="utf-8")
-                schema_file: str | None = None
-                if schema is not None:
-                    schema_path = tmp_dir / "schema.json"
-                    schema_path.write_text(json.dumps(schema), encoding="utf-8")
-                    schema_file = str(schema_path)
+    def _result_session(self, result: dict) -> str | None:
+        return result.get("conversation_id")
 
-                async def run_once(
-                    conversation_id: str | None, prompt_text: str, cwd: Path, effort: str | None
-                ) -> dict:
-                    run = spawn or _real_spawn
-                    try:
-                        code, out, err = await run(
-                            argv(
-                                executable,
-                                self.model,
-                                str(settings_file),
-                                schema_file,
-                                conversation_id,
-                                effort,
-                                self.timeout,
-                            ),
-                            stream_input(prompt_text),
-                            str(cwd),
-                            child_env(),
-                            self.timeout,
-                        )
-                    except asyncio.TimeoutError as exc:
-                        raise CliLlmError(
-                            f"agy CLI sin respuesta en {int(self.timeout)} s"
-                        ) from exc
-                    try:
-                        return parse_events(out)
-                    except CliLlmError as exc:
-                        if code and err.strip() and (
-                            not out.strip() or "no devolvio un evento result" in str(exc)
-                        ):
-                            raise CliLlmError(
-                                f"agy CLI salio con {code}: {err.strip()[:300]}"
-                            ) from None
-                        raise
+    def _same_model(self, recorded: str) -> bool:
+        # `gemini-4-hydrogen-low` y `gemini-4-hydrogen` son la misma conversacion
+        return _base_model(recorded) == _base_model(self.model)
 
-                async def call(conversation_id: str | None, prompt_text: str, cwd: Path) -> dict:
-                    try:
-                        return await run_once(conversation_id, prompt_text, cwd, self.effort)
-                    except CliLlmError as exc:
-                        if (
-                            self.effort
-                            and _base_model(self.model) != self.model
-                            and "invalid model selection" in str(exc).lower()
-                        ):
-                            return await run_once(conversation_id, prompt_text, cwd, None)
-                        raise
+    def _to_response(self, result: dict, tool_names: set[str] | None) -> LlmResponse:
+        return to_response(result, tool_names)
 
-                if binding is None:  # probe / playground: sin sesion guardada en cli-sessions.json
-                    workdir = tmp_dir / "cwd"
-                    workdir.mkdir()
-                    prompt = build_prompt(sys_text, render(llm_request.contents), True)
-                    result = await call(None, prompt, workdir)
-                    if conv_id := result.get("conversation_id"):
-                        if cleanup is not None:
-                            await cleanup(executable, conv_id)
-                        elif spawn is None:
-                            await _real_cleanup(executable, conv_id)
-                    yield to_response(result, tool_names)
-                    return
+    async def _send(self, transport: Transport, plan: SessionPlan) -> dict:
+        try:
+            return await transport.send(plan, self.effort)
+        except CliLlmError as exc:
+            # modelo de una sola variante con sufijo: `agy` no acepta el slug base con
+            # `--effort`; se repite con el slug exacto y sin esfuerzo
+            if (self.effort and _base_model(self.model) != self.model
+                    and "invalid model selection" in str(exc).lower()):
+                return await transport.send(plan, None)
+            raise
 
-                run_dir, role = binding
-                sid, body, new, include_sys = plan_session(
-                    cli_sessions.get(run_dir, role), self.model, texts
-                )
-                try:
-                    result = await call(sid, build_prompt(sys_text, body, include_sys), _workdir())
-                except CliLlmError as exc:
-                    if new or probe.classify(exc) in ("QUOTA", "INVALID_KEY"):
-                        raise
-                    sid, body, _new, include_sys = plan_session(None, self.model, texts)
-                    result = await call(sid, build_prompt(sys_text, body, include_sys), _workdir())
-        else:
-            run_dir, role = binding
-            cwd = _workdir()
-            schema_key = json.dumps(schema, sort_keys=True) if schema is not None else ""
-            expected_key = (self.model, self.effort, schema_key, str(cwd))
-            sid, body, new, include_sys = plan_session(
-                cli_sessions.get(run_dir, role), self.model, texts
+    async def _discard(self, executable: str, result: dict) -> None:
+        """`agy` guarda en disco hasta las conversaciones de probe/playground: se borran."""
+        if conv_id := result.get("conversation_id"):
+            if cleanup is not None:
+                await cleanup(executable, conv_id)
+            elif spawn is None:
+                await _real_cleanup(executable, conv_id)
+
+    @asynccontextmanager
+    async def _transport(self, executable: str, turn: Turn,
+                         bound: bool) -> AsyncIterator[Transport]:
+        if bound and spawn is None:  # fase real: un proceso vivo para toda la fase
+            yield _PhaseProcess(self, executable, turn, workdir("agy-cli"))
+            return
+        with tempfile.TemporaryDirectory(prefix="factory-agy-cli-") as tmp:
+            tmp_dir = Path(tmp)
+            settings_file = tmp_dir / "settings.json"
+            settings_file.write_text(json.dumps(STRICT_SETTINGS), encoding="utf-8")
+            schema_file: str | None = None
+            if turn.schema is not None:
+                schema_path = tmp_dir / "schema.json"
+                schema_path.write_text(json.dumps(turn.schema), encoding="utf-8")
+                schema_file = str(schema_path)
+
+            def command(plan: SessionPlan, effort: str | None) -> tuple[list[str], str]:
+                prompt = build_prompt(turn.system, plan.body, plan.include_system)
+                return (argv(executable, self.model, str(settings_file), schema_file,
+                             plan.session_id, effort, self.timeout),
+                        stream_input(prompt))
+
+            yield OneShot(
+                self.label, spawn or real_spawn, command, parse_events, child_env(),
+                lambda plan: scratch_dir(tmp_dir) if plan.ephemeral else workdir("agy-cli"),
+                self.timeout,
             )
-
-            async def send_persistent(
-                conversation_id: str | None,
-                prompt_text: str,
-                is_new: bool,
-                effort_override: str | None,
-                store_key: tuple[str, str | None, str, str],
-            ) -> dict:
-                session = cli_sessions.get_resource(_SESSION_RESOURCE_KEY)
-                reuse = (
-                    session is not None
-                    and session.alive
-                    and session.key == store_key
-                    and not is_new
-                    and conversation_id == session.conversation_id
-                )
-                if not reuse:
-                    if session is not None:
-                        cli_sessions.pop_resource(_SESSION_RESOURCE_KEY)
-                        await session.aclose()
-                    factory = open_session or _PersistentAgySession
-                    session = factory(
-                        executable,
-                        self.model,
-                        effort_override,
-                        schema,
-                        conversation_id,
-                        cwd,
-                        self.timeout,
-                        key=store_key,
-                    )
-                    await session.start()
-                    cli_sessions.set_resource(_SESSION_RESOURCE_KEY, session)
-                try:
-                    return await session.send_turn(prompt_text, self.timeout)
-                except Exception:
-                    if cli_sessions.get_resource(_SESSION_RESOURCE_KEY) is session:
-                        cli_sessions.pop_resource(_SESSION_RESOURCE_KEY)
-                    await session.aclose()
-                    raise
-
-            async def call_persistent(
-                conversation_id: str | None, prompt_text: str, is_new: bool
-            ) -> dict:
-                try:
-                    return await send_persistent(
-                        conversation_id, prompt_text, is_new, self.effort, expected_key
-                    )
-                except CliLlmError as exc:
-                    if (
-                        self.effort
-                        and _base_model(self.model) != self.model
-                        and "invalid model selection" in str(exc).lower()
-                    ):
-                        return await send_persistent(
-                            conversation_id, prompt_text, is_new, None, expected_key
-                        )
-                    raise
-
-            try:
-                result = await call_persistent(
-                    sid, build_prompt(sys_text, body, include_sys), new
-                )
-            except CliLlmError as exc:
-                if new or probe.classify(exc) in ("QUOTA", "INVALID_KEY"):
-                    raise
-                sid, body, new_again, include_sys = plan_session(None, self.model, texts)
-                result = await call_persistent(
-                    sid, build_prompt(sys_text, body, include_sys), new_again
-                )
-
-        response = to_response(result, tool_names)
-        conv_id = result.get("conversation_id") or sid
-        if conv_id:
-            sent = [*texts, content_text(response.content)]
-            cli_sessions.put(
-                run_dir,
-                role,
-                {
-                    "session_id": conv_id,
-                    "provider": "agy_cli",
-                    "model": self.model,
-                    "phase": cli_sessions.fingerprint(texts[:1]),
-                    "sent": len(sent),
-                    "prefix": cli_sessions.fingerprint(sent),
-                },
-            )
-        yield response
