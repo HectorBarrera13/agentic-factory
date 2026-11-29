@@ -19,6 +19,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from . import drivers as _drivers
+
 CONFIG_DIR = ".factory"
 CONFIG_FILE = "config.toml"
 ROLES = ("intake", "planner", "coder", "test_analyst", "reviewer", "security", "evidence")
@@ -39,11 +41,12 @@ DEFAULT_GATE_ROLES: dict[str, list[str]] = {
 ROLE_CATALOG = ("product owner", "tech lead", "human reviewer", "reviewer", "release manager")
 # Proveedores de modelos por EMPRESA (ver factory_app/providers.py). Cada uno se usa por API;
 # los que ademas tienen un CLI (suscripcion) lo eligen con `access = "cli"`.
-PROVIDER_IDS = ("gemini", "anthropic", "openai", "ollama", "openai_compatible")
-ProviderId = Literal["gemini", "anthropic", "openai", "ollama", "openai_compatible"]
+# El catalogo sale de los drivers (factory_app/drivers/): un proveedor nuevo no se toca aqui.
+PROVIDER_IDS: tuple[str, ...] = _drivers.VENDOR_IDS
+ProviderId = Literal[PROVIDER_IDS]  # type: ignore[valid-type]
 Access = Literal["api", "cli"]
 # empresa -> id de ejecucion de su CLI (models.build_llm, providers, probe, sesiones)
-CLI_VARIANTS = {"anthropic": "claude_cli"}
+CLI_VARIANTS: dict[str, str] = _drivers.CLI_VARIANTS
 # configs anteriores guardaban el CLI como proveedor propio
 LEGACY_CLI_IDS = {cli: vendor for vendor, cli in CLI_VARIANTS.items()}
 
@@ -256,9 +259,9 @@ class AgentSettings(BaseModel):
 
 
 class Agents(BaseModel):
-    provider: ProviderId = "gemini"
+    provider: ProviderId = _drivers.DEFAULT_PROVIDER  # type: ignore[assignment]
     access: Access = "api"
-    model: str = "gemini-3.8-flash"
+    model: str = _drivers.DEFAULT_MODEL
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     roles: dict[str, AgentSettings] = Field(default_factory=dict)
 

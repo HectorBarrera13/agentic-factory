@@ -26,7 +26,7 @@ import re
 import threading
 import time
 
-from . import credentials
+from . import credentials, drivers
 from .roles import FactoryError
 
 FILE = "model-probes.json"
@@ -107,15 +107,8 @@ def redact(text: str, provider: str | None = None) -> str:
 
 
 # ---------------------------------------------------------------- clasificacion
-_RULES = (
-    ("INVALID_KEY", ("401", "authentication", "api key not valid", "invalid api key",
-                     "invalid_api_key", "incorrect api key", "invalid x-api-key", "unauthorized",
-                     "falta la api key")),
-    ("QUOTA", ("429", "quota", "resource_exhausted", "rate limit", "ratelimit",
-               "insufficient_quota", "overloaded", "529")),
-    ("NO_ACCESS", ("403", "404", "not found", "notfound", "permission", "does not exist",
-                   "not have access", "model_not_found", "no access", "not available")),
-)
+# (tipo, textos): los genericos (HTTP 401/429/404...) mas los que declara cada driver
+_RULES = drivers.error_markers()
 
 
 def is_temperature_error(text: str) -> bool:
