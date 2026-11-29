@@ -34,8 +34,9 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from factory_app import credentials, providers, services
+from factory_app import credentials, model_catalog, providers, services
 from factory_app import probe as probe_mod
+from factory_app.drivers.caps import specs as caps_specs
 from factory_app.orchestrator import remove_worktree
 from factory_app.project import (
     GATES,
@@ -444,7 +445,8 @@ def create_app(
         config = ProjectConfig.model_validate(data)
         save_config(p, config)
         # probe automatico de los modelos en uso (sin bloquear el guardado)
-        probe_mod.probe_in_background(config.agents.in_use())
+        probe_mod.probe_in_background(config.agents.in_use(),
+                                      options=config.agents.options_in_use)
         return _project_info(session)
 
     # ------------------------------------------------------------ proveedores / modelos
@@ -474,9 +476,19 @@ def create_app(
     @app.get("/api/providers/{provider_id}/models")
     def provider_models(provider_id: str, refresh: bool = False):
         try:
-            return {"items": providers.list_models(provider_id, refresh=refresh), "error": None}
+            items = providers.list_models(provider_id, refresh=refresh)
         except providers.ConnectionProblem as exc:
             return {"items": [], "error": {"kind": exc.kind, "message": str(exc)}}
+        # capacidades por modelo (proveedor > models.dev > prueba): las mismas que usan
+        # los agentes al decidir que enviar
+        return {"items": [{**m, "caps": caps_specs(providers.model_caps(provider_id, m["id"]))}
+                          for m in items], "error": None}
+
+    @app.get("/api/models/caps")
+    def model_caps(provider: str, model: str):
+        """Capacidades de un modelo escrito a mano (no esta en el listado)."""
+        providers.info(provider)
+        return caps_specs(providers.model_caps(provider, model))
 
     @app.get("/api/models/in-use")
     def models_in_use():
@@ -491,8 +503,11 @@ def create_app(
         providers.info(body.provider)
         if not body.model.strip():
             raise FactoryError("falta el modelo")
+        model = body.model.strip()
+        p = session.project
+        options = p.config.agents.options_in_use(body.provider, model) if p else None
         # en un hilo: el probe usa asyncio.run y puede tardar
-        return await asyncio.to_thread(probe_mod.probe, body.provider, body.model.strip())
+        return await asyncio.to_thread(probe_mod.probe, body.provider, model, options=options)
 
     # ------------------------------------------------------------ archivos / git
     @app.get("/api/files/tree")
@@ -791,6 +806,8 @@ def main(argv: list[str] | None = None) -> None:
     url = f"http://127.0.0.1:{args.port}/?token={token}"
     print(f"Factory Studio: {url}")
     print(f"Proyecto: {app.state.session.project.root if app.state.session.project else root}")
+    # catalogo models.dev: refresco diario en segundo plano (sin red se usa la copia)
+    model_catalog.refresh_in_background()
     if not args.no_browser:
         webbrowser.open(url)
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")

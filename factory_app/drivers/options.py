@@ -177,3 +177,24 @@ def temperature(native_max: float) -> Option:
         config_field="temperature",
         error_terms=("temperature",),
     )
+
+
+EFFORT_LABELS = {"default": "Por defecto", "none": "Sin razonar", "minimal": "Mínimo",
+                 "low": "Bajo", "medium": "Medio", "high": "Alto", "xhigh": "Muy alto",
+                 "max": "Máximo"}
+
+
+def effort(levels: tuple[str, ...]) -> Option:
+    """Esfuerzo de razonamiento: los niveles que acepta la API del driver (cada modelo
+    admite una parte, ver caps.py). "default" = no enviar nada (lo decide el modelo)."""
+    return Option(
+        key="effort",
+        label="Esfuerzo",
+        kind="choice",
+        default="default",
+        help="Cuánto razona el modelo antes de responder: más esfuerzo = más tokens y tiempo.",
+        choices=("default", *levels),
+        choice_labels={c: EFFORT_LABELS.get(c, c) for c in ("default", *levels)},
+        unset="default",
+        error_terms=("effort", "reasoning", "thinking"),
+    )

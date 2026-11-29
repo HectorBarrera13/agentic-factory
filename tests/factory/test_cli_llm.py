@@ -259,8 +259,12 @@ def test_provider_registration(monkeypatch):
 
     monkeypatch.setattr(providers.shutil, "which", lambda _name: "claude")
     providers.clear_cache("claude_cli")
-    assert [m["id"] for m in providers.list_models("claude_cli", refresh=True)] == [
-        "haiku", "opus", "sonnet"]
+    listed = providers.list_models("claude_cli", refresh=True)
+    # sin listado propio: los modelos de Claude del catalogo con su nombre, y al final los
+    # alias (no se sabe a que version apunta cada uno)
+    named = {m["id"]: m["label"] for m in listed if not m.get("alias")}
+    assert named["claude-sonnet-5-5"] == "Claude Sonnet 5.5"
+    assert [m["id"] for m in listed[-4:]] == ["fable", "haiku", "opus", "sonnet"]
     monkeypatch.setattr(providers.shutil, "which", lambda _name: None)
     out = providers.test_connection("claude_cli")
     assert out["ok"] is False and out["kind"] == "NO_CLI"

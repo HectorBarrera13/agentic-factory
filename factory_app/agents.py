@@ -20,7 +20,6 @@ from . import drivers, loop_guard
 from .audit import record_tool_call, record_tool_error, record_tool_start
 from .context import project
 from .models import build_llm
-from .probe import unsupported_options
 from .prompts import (
     CODER_INSTRUCTION,
     EVIDENCE_INSTRUCTION,
@@ -31,6 +30,7 @@ from .prompts import (
     TEST_ANALYST_INSTRUCTION,
     render,
 )
+from .providers import model_caps
 from .tools import (
     inspect_git_diff,
     list_repo_files,
@@ -60,7 +60,7 @@ def model_settings(role: str) -> dict:
     agents = project().config.agents
     provider, model = agents.provider_model_for(role)
     resolved = drivers.get(provider).resolve(agents.options_for(role),
-                                             unsupported_options(provider, model))
+                                             model_caps(provider, model))
     return {"provider": provider, "model": model,
             "temperature_requested": agents.temperature_for(role),
             "temperature_effective": resolved.effective.get("temperature"),

@@ -175,7 +175,8 @@ def test_run_records_provider_model_and_effective_temperature(fake_model):
         "temperature_requested": agents_cfg.temperature,
         "temperature_effective": agents_cfg.temperature,
         # las opciones que resolvio el driver: pedidas, enviadas y por que no se envio alguna
-        "options_requested": {"temperature": agents_cfg.temperature},
+        # el esfuerzo "por defecto" se pide pero no se envia (lo decide el modelo)
+        "options_requested": {"temperature": agents_cfg.temperature, "effort": "default"},
         "options_effective": {"temperature": agents_cfg.temperature},
         "options_notes": {},
     }
@@ -185,7 +186,10 @@ def test_run_records_provider_model_and_effective_temperature(fake_model):
 def test_temperature_is_omitted_when_the_probe_says_the_model_rejects_it(fake_model,
                                                                          monkeypatch):
     llm, _tmp, _closed = fake_model
-    monkeypatch.setattr(agents, "unsupported_options", lambda p, m: {"temperature"})
+    from factory_app.drivers.caps import OptionCap
+
+    monkeypatch.setattr(agents, "model_caps",
+                        lambda p, m: {"temperature": OptionCap(False, source="probe")})
     assert agents.make_planner_agent().generate_content_config.temperature is None
     assert agents.model_settings("planner")["temperature_effective"] is None
     assert "rechazo" in agents.model_settings("planner")["options_notes"]["temperature"]

@@ -34,7 +34,7 @@ import { useApp, useLoad } from "@/lib/app-state";
 import { RoleIcon } from "@/lib/roles";
 import { accessOptions, accessReady, keepDeclared, optionsSupported, roleAccess, runtimeId } from "@/lib/providers";
 import { ModelPicker, resetModelCache } from "./ModelPicker";
-import { OptionsFields } from "./OptionsFields";
+import { ModelOptionsFields } from "./OptionsFields";
 import { ProvidersPanel } from "./ProvidersPanel";
 import { AccessSelect, DefaultAgentFields, ProviderSelect } from "./ProviderSelect";
 import { VerifyEditor } from "./VerifyEditor";
@@ -521,7 +521,10 @@ function AgentsPanel({
             labels={{ provider: "Proveedor por defecto", access: "Acceso por defecto", model: "Modelo por defecto" }}
             providersVersion={providersVersion}
           />
-          <OptionsFields
+          <ModelOptionsFields
+            runtime={defaultRuntime}
+            model={a.model}
+            providersVersion={providersVersion}
             labelSuffix="por defecto"
             specs={defaultSpec.options}
             rules={defaultSpec.rules}
@@ -611,7 +614,10 @@ function AgentsPanel({
                     providersVersion={providersVersion}
                   />
                 </div>
-                <OptionsFields
+                <ModelOptionsFields
+                  runtime={runtime}
+                  model={model}
+                  providersVersion={providersVersion}
                   layout="row"
                   labelSuffix={role}
                   specs={spec.options}

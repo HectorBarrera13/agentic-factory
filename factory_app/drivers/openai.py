@@ -11,8 +11,9 @@ from .base import (
     Options,
     factory_error,
     lite_llm,
+    reasoning,
 )
-from .options import temperature
+from .options import effort, temperature
 
 MODELS_URL = "https://api.openai.com/v1/models"
 # Modelos de OpenAI que no sirven para agentes de texto.
@@ -24,7 +25,8 @@ def build(model: str, creds: Credentials, options: Options) -> LlmSpec:
     cls = lite_llm("openai")
     if not creds.key:
         raise factory_error("falta la API key de OpenAI (Ajustes > Proveedores)")
-    return cls, {"model": f"openai/{model}", "api_key": creds.key, "num_retries": 0}
+    return cls, {"model": f"openai/{model}", "api_key": creds.key, "num_retries": 0,
+                 **reasoning(options)}
 
 
 def fetch_models(http: Http) -> list[dict]:
@@ -43,7 +45,9 @@ DRIVER = Driver(
     build=build,
     fetch_models=fetch_models,
     needs_key=True,
-    options=(temperature(2.0),),
+    options=(temperature(2.0),
+             effort(("none", "minimal", "low", "medium", "high", "xhigh", "max"))),
+    catalog="openai",
     key_vars=("OPENAI_API_KEY",),
     transient_markers=LITELLM_TRANSIENT,
     error_markers={"INVALID_KEY": ("invalid_api_key", "incorrect api key"),

@@ -34,3 +34,26 @@ describe("OptionsFields", () => {
     expect(screen.getByText(/no tiene opciones ajustables/)).toBeInTheDocument();
   });
 });
+
+describe("OptionsFields con las capacidades del modelo", () => {
+  const caps = {
+    temperature: { supported: false, choices: null, default: null, source: "catalog" as const },
+    effort: { supported: true, choices: ["high"], default: "high", source: "provider" as const },
+  };
+
+  it("oculta lo que el modelo no usa y deja solo sus niveles", () => {
+    const effortAll: OptionSpec = { ...effort, choices: [...effort.choices!, { value: "low", label: "Bajo" }] };
+    render(<OptionsFields labelSuffix="x" specs={[temperature, effortAll]} rules={[]} values={{}} onChange={vi.fn()} supported={{}} caps={caps} />);
+    expect(screen.queryByLabelText("Temperatura x")).not.toBeInTheDocument();
+    expect(screen.getByText(/Este modelo no usa temperatura \(según models.dev\)/)).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Bajo" })).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Por defecto · Alto" })).toBeInTheDocument();
+    expect(screen.getByText("según el proveedor")).toBeInTheDocument();
+  });
+
+  it("sin datos del modelo ofrece todo y pide probar", () => {
+    render(<OptionsFields labelSuffix="x" specs={[effort]} rules={[]} values={{}} onChange={vi.fn()} supported={{}} caps={{}} />);
+    expect(screen.getByRole("radio", { name: "Alto" })).toBeInTheDocument();
+    expect(screen.getByText(/sin confirmar para este modelo/)).toBeInTheDocument();
+  });
+});

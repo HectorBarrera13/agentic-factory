@@ -1,0 +1,3031 @@
+{
+ "generated_at": "2026-11-29",
+ "providers": {
+  "anthropic": {
+   "models": {
+    "claude-fable-5": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-fable",
+     "id": "claude-fable-5",
+     "name": "Claude Fable 5",
+     "release_date": "2026-06-07",
+     "type": "chat"
+    },
+    "claude-fable-5-1": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-fable",
+     "id": "claude-fable-5-1",
+     "name": "Claude Fable 5.1",
+     "release_date": "2026-09-01",
+     "type": "chat"
+    },
+    "claude-fable-5-2": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "high"
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-fable",
+     "id": "claude-fable-5-2",
+     "name": "Claude Fable 5.2",
+     "release_date": "2026-11-09",
+     "type": "chat"
+    },
+    "claude-haiku-4-5": {
+     "capabilities": {
+      "reasoning": {
+       "budget": {
+        "min": 1024
+       },
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-haiku",
+     "id": "claude-haiku-4-5",
+     "name": "Claude Haiku 4.5 (latest)",
+     "release_date": "2025-10-15",
+     "type": "chat"
+    },
+    "claude-haiku-4-5-20251001": {
+     "capabilities": {
+      "reasoning": {
+       "budget": {
+        "min": 1024
+       },
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-haiku",
+     "id": "claude-haiku-4-5-20251001",
+     "name": "Claude Haiku 4.5",
+     "release_date": "2025-10-15",
+     "type": "chat"
+    },
+    "claude-haiku-5-5": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "medium"
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-haiku",
+     "id": "claude-haiku-5-5",
+     "name": "Claude Haiku 5.5",
+     "release_date": "2026-10-07",
+     "type": "chat"
+    },
+    "claude-opus-4-5": {
+     "capabilities": {
+      "reasoning": {
+       "budget": {
+        "min": 1024
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-opus",
+     "id": "claude-opus-4-5",
+     "name": "Claude Opus 4.5 (latest)",
+     "release_date": "2025-11-24",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "claude-opus-4-5-20251101": {
+     "capabilities": {
+      "reasoning": {
+       "budget": {
+        "min": 1024
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-opus",
+     "id": "claude-opus-4-5-20251101",
+     "name": "Claude Opus 4.5",
+     "release_date": "2025-11-24",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "claude-opus-4-6": {
+     "capabilities": {
+      "reasoning": {
+       "budget": {
+        "min": 1024
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "max"
+       ],
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-opus",
+     "id": "claude-opus-4-6",
+     "name": "Claude Opus 4.6",
+     "release_date": "2026-02-04",
+     "type": "chat"
+    },
+    "claude-opus-4-7": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-opus",
+     "id": "claude-opus-4-7",
+     "name": "Claude Opus 4.7",
+     "release_date": "2026-04-14",
+     "type": "chat"
+    },
+    "claude-opus-4-8": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-opus",
+     "id": "claude-opus-4-8",
+     "name": "Claude Opus 4.8",
+     "release_date": "2026-05-28",
+     "type": "chat"
+    },
+    "claude-opus-5": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-opus",
+     "id": "claude-opus-5",
+     "name": "Claude Opus 5",
+     "release_date": "2026-07-24",
+     "type": "chat"
+    },
+    "claude-opus-5-5": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "medium"
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-opus",
+     "id": "claude-opus-5-5",
+     "name": "Claude Opus 5.5",
+     "release_date": "2026-09-22",
+     "type": "chat"
+    },
+    "claude-sonnet-4-5": {
+     "capabilities": {
+      "reasoning": {
+       "budget": {
+        "min": 1024
+       },
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-sonnet",
+     "id": "claude-sonnet-4-5",
+     "name": "Claude Sonnet 4.5 (latest)",
+     "release_date": "2025-09-29",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "claude-sonnet-4-5-20250929": {
+     "capabilities": {
+      "reasoning": {
+       "budget": {
+        "min": 1024
+       },
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-sonnet",
+     "id": "claude-sonnet-4-5-20250929",
+     "name": "Claude Sonnet 4.5",
+     "release_date": "2025-09-29",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "claude-sonnet-4-6": {
+     "capabilities": {
+      "reasoning": {
+       "budget": {
+        "min": 1024
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "max"
+       ],
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-sonnet",
+     "id": "claude-sonnet-4-6",
+     "name": "Claude Sonnet 4.6",
+     "release_date": "2026-02-17",
+     "type": "chat"
+    },
+    "claude-sonnet-5": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-sonnet",
+     "id": "claude-sonnet-5",
+     "name": "Claude Sonnet 5",
+     "release_date": "2026-06-29",
+     "type": "chat"
+    },
+    "claude-sonnet-5-5": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "high"
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "claude-sonnet",
+     "id": "claude-sonnet-5-5",
+     "name": "Claude Sonnet 5.5",
+     "release_date": "2026-09-28",
+     "type": "chat"
+    }
+   }
+  },
+  "google": {
+   "models": {
+    "deep-research-max-preview-04-2026": {
+     "capabilities": {
+      "reasoning": {
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-deep-research-max",
+     "id": "deep-research-max-preview-04-2026",
+     "name": "Deep Research Max Preview (Apr-21-2026)",
+     "release_date": "2026-04-21",
+     "type": "chat"
+    },
+    "deep-research-preview-04-2026": {
+     "capabilities": {
+      "reasoning": {
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-deep-research",
+     "id": "deep-research-preview-04-2026",
+     "name": "Deep Research Preview (Apr-21-2026)",
+     "release_date": "2026-04-21",
+     "type": "chat"
+    },
+    "gemini-2.5-flash": {
+     "capabilities": {
+      "reasoning": {
+       "budget": {
+        "max": 24576,
+        "min": 0
+       },
+       "default": {
+        "type": "toggle",
+        "value": true
+       },
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-flash",
+     "id": "gemini-2.5-flash",
+     "name": "Gemini 2.5 Flash",
+     "release_date": "2025-06-17",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gemini-2.5-flash-image": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "nano-banana",
+     "id": "gemini-2.5-flash-image",
+     "name": "Nano Banana",
+     "release_date": "2025-10-02",
+     "status": "deprecated",
+     "type": "image"
+    },
+    "gemini-2.5-flash-lite": {
+     "capabilities": {
+      "reasoning": {
+       "budget": {
+        "max": 24576,
+        "min": 512
+       },
+       "default": {
+        "type": "toggle",
+        "value": false
+       },
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-flash-lite",
+     "id": "gemini-2.5-flash-lite",
+     "name": "Gemini 2.5 Flash-Lite",
+     "release_date": "2025-07-22",
+     "type": "chat"
+    },
+    "gemini-2.5-flash-native-audio-preview-12-2025": {
+     "capabilities": {
+      "reasoning": {
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-live",
+     "id": "gemini-2.5-flash-native-audio-preview-12-2025",
+     "name": "Gemini 2.5 Flash Native Audio Preview 12-2025",
+     "release_date": "2025-12-12",
+     "status": "deprecated",
+     "type": "realtime"
+    },
+    "gemini-2.5-flash-preview-tts": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gemini-tts-flash",
+     "id": "gemini-2.5-flash-preview-tts",
+     "name": "Gemini 2.5 Flash Preview TTS",
+     "release_date": "2025-05-01",
+     "status": "deprecated",
+     "type": "speech"
+    },
+    "gemini-2.5-pro": {
+     "capabilities": {
+      "reasoning": {
+       "budget": {
+        "max": 32768,
+        "min": 128
+       },
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-pro",
+     "id": "gemini-2.5-pro",
+     "name": "Gemini 2.5 Pro",
+     "release_date": "2025-06-17",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gemini-2.5-pro-preview-tts": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gemini-tts-pro",
+     "id": "gemini-2.5-pro-preview-tts",
+     "name": "Gemini 2.5 Pro Preview TTS",
+     "release_date": "2025-05-01",
+     "status": "deprecated",
+     "type": "speech"
+    },
+    "gemini-3-flash-preview": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "high"
+       },
+       "effort": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-flash",
+     "id": "gemini-3-flash-preview",
+     "name": "Gemini 3 Flash Preview",
+     "release_date": "2025-12-17",
+     "type": "chat"
+    },
+    "gemini-3-pro-image": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "nano-banana-pro",
+     "id": "gemini-3-pro-image",
+     "name": "Nano Banana Pro",
+     "release_date": "2026-05-28",
+     "type": "image"
+    },
+    "gemini-3.1-flash-image": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "minimal",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "nano-banana",
+     "id": "gemini-3.1-flash-image",
+     "name": "Nano Banana 2",
+     "release_date": "2026-05-28",
+     "status": "deprecated",
+     "type": "image"
+    },
+    "gemini-3.1-flash-lite": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-flash-lite",
+     "id": "gemini-3.1-flash-lite",
+     "name": "Gemini 3.1 Flash Lite",
+     "release_date": "2026-05-07",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gemini-3.1-flash-lite-image": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "minimal"
+       },
+       "effort": [
+        "minimal",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "nano-banana-lite",
+     "id": "gemini-3.1-flash-lite-image",
+     "name": "Nano Banana 2 Lite",
+     "release_date": "2026-06-30",
+     "type": "image"
+    },
+    "gemini-3.1-flash-live-preview": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "minimal"
+       },
+       "effort": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-live",
+     "id": "gemini-3.1-flash-live-preview",
+     "name": "Gemini 3.1 Flash Live Preview",
+     "release_date": "2026-03-26",
+     "type": "realtime"
+    },
+    "gemini-3.1-flash-tts-preview": {
+     "capabilities": {
+      "reasoning": {
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gemini-tts-flash",
+     "id": "gemini-3.1-flash-tts-preview",
+     "name": "Gemini 3.1 Flash TTS Preview",
+     "release_date": "2026-04-15",
+     "status": "deprecated",
+     "type": "speech"
+    },
+    "gemini-3.1-pro-preview": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "high"
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-pro",
+     "id": "gemini-3.1-pro-preview",
+     "name": "Gemini 3.1 Pro Preview",
+     "release_date": "2026-02-19",
+     "type": "chat"
+    },
+    "gemini-3.1-pro-preview-customtools": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-pro",
+     "id": "gemini-3.1-pro-preview-customtools",
+     "name": "Gemini 3.1 Pro Preview Custom Tools",
+     "release_date": "2026-02-19",
+     "type": "chat"
+    },
+    "gemini-3.5-flash": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-flash",
+     "id": "gemini-3.5-flash",
+     "name": "Gemini 3.5 Flash",
+     "release_date": "2026-05-19",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gemini-3.5-flash-lite": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "minimal"
+       },
+       "effort": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-flash-lite",
+     "id": "gemini-3.5-flash-lite",
+     "name": "Gemini 3.5 Flash Lite",
+     "release_date": "2026-07-21",
+     "type": "chat"
+    },
+    "gemini-3.5-live-translate-preview": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gemini-live-translate",
+     "id": "gemini-3.5-live-translate-preview",
+     "name": "Gemini 3.5 Live Translate Preview",
+     "release_date": "2026-06-09",
+     "type": "realtime"
+    },
+    "gemini-3.5-transcribe": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gemini-transcribe",
+     "id": "gemini-3.5-transcribe",
+     "name": "Gemini 3.5 Transcribe",
+     "release_date": "2026-08-26",
+     "type": "transcription"
+    },
+    "gemini-3.5-transcribe-live": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gemini-transcribe",
+     "id": "gemini-3.5-transcribe-live",
+     "name": "Gemini 3.5 Transcribe Live",
+     "release_date": "2026-08-26",
+     "type": "transcription"
+    },
+    "gemini-3.6-flash": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "medium"
+       },
+       "effort": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-flash",
+     "id": "gemini-3.6-flash",
+     "name": "Gemini 3.6 Flash",
+     "release_date": "2026-07-21",
+     "type": "chat"
+    },
+    "gemini-3.7-flash": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-flash",
+     "id": "gemini-3.7-flash",
+     "name": "Gemini 3.7 Flash",
+     "release_date": "2026-08-13",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gemini-3.8-flash": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "medium"
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-flash",
+     "id": "gemini-3.8-flash",
+     "name": "Gemini 3.8 Flash",
+     "release_date": "2026-09-02",
+     "type": "chat"
+    },
+    "gemini-3.8-flash-lite-tts": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gemini-tts-flash-lite",
+     "id": "gemini-3.8-flash-lite-tts",
+     "name": "Gemini 3.8 Flash Lite TTS",
+     "release_date": "2026-09-22",
+     "type": "speech"
+    },
+    "gemini-3.8-flash-tts": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gemini-tts-flash",
+     "id": "gemini-3.8-flash-tts",
+     "name": "Gemini 3.8 Flash TTS",
+     "release_date": "2026-09-22",
+     "type": "speech"
+    },
+    "gemini-3.8-live": {
+     "capabilities": {
+      "reasoning": {
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-live",
+     "id": "gemini-3.8-live",
+     "name": "Gemini 3.8 Live",
+     "release_date": "2026-09-15",
+     "type": "realtime"
+    },
+    "gemini-3.8-live-extended-thinking": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-live",
+     "id": "gemini-3.8-live-extended-thinking",
+     "name": "Gemini 3.8 Live Extended Thinking",
+     "release_date": "2026-09-15",
+     "type": "realtime"
+    },
+    "gemini-4-argon": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "medium"
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini",
+     "id": "gemini-4-argon",
+     "name": "Gemini 4 Argon",
+     "release_date": "2026-10-13",
+     "type": "chat"
+    },
+    "gemini-4-carbon": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "medium"
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini",
+     "id": "gemini-4-carbon",
+     "name": "Gemini 4 Carbon",
+     "release_date": "2026-11-10",
+     "type": "chat"
+    },
+    "gemini-4-hydrogen": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "high"
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini",
+     "id": "gemini-4-hydrogen",
+     "name": "Gemini 4 Hydrogen",
+     "release_date": "2026-11-12",
+     "type": "chat"
+    },
+    "gemini-4-neon": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "high"
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini",
+     "id": "gemini-4-neon",
+     "name": "Gemini 4 Neon",
+     "release_date": "2026-11-18",
+     "type": "chat"
+    },
+    "gemini-decision-1": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gemini-decision",
+     "id": "gemini-decision-1",
+     "name": "Gemini Decision 1",
+     "release_date": "2026-11-11",
+     "type": "decision"
+    },
+    "gemini-embedding-001": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gemini-embedding",
+     "id": "gemini-embedding-001",
+     "name": "Gemini Embedding 001",
+     "release_date": "2025-07-14",
+     "status": "deprecated",
+     "type": "embedding"
+    },
+    "gemini-embedding-2": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gemini-embedding",
+     "id": "gemini-embedding-2",
+     "name": "Gemini Embedding 2",
+     "release_date": "2026-04-22",
+     "type": "embedding"
+    },
+    "gemini-flash-latest": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "medium"
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-flash",
+     "id": "gemini-flash-latest",
+     "name": "Gemini Flash Latest",
+     "release_date": "2026-09-02",
+     "type": "chat"
+    },
+    "gemini-flash-lite-latest": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "minimal"
+       },
+       "effort": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-flash-lite",
+     "id": "gemini-flash-lite-latest",
+     "name": "Gemini Flash-Lite Latest",
+     "release_date": "2026-07-21",
+     "type": "chat"
+    },
+    "gemini-nano-banana-2.1": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "medium"
+       },
+       "effort": [
+        "minimal",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "nano-banana",
+     "id": "gemini-nano-banana-2.1",
+     "name": "Nano Banana 2.1",
+     "release_date": "2026-10-06",
+     "type": "image"
+    },
+    "gemini-omni-1.1-flash": {
+     "capabilities": {
+      "reasoning": {
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gemini-omni-flash",
+     "id": "gemini-omni-1.1-flash",
+     "name": "Gemini Omni 1.1 Flash",
+     "release_date": "2026-08-27",
+     "status": "deprecated",
+     "type": "video"
+    },
+    "gemini-omni-1.2-flash": {
+     "capabilities": {
+      "reasoning": {
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gemini-omni-flash",
+     "id": "gemini-omni-1.2-flash",
+     "name": "Gemini Omni 1.2 Flash",
+     "release_date": "2026-11-05",
+     "type": "video"
+    },
+    "gemini-pro-latest": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "high"
+       },
+       "effort": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-pro",
+     "id": "gemini-pro-latest",
+     "name": "Gemini Pro Latest",
+     "release_date": "2026-02-19",
+     "type": "chat"
+    },
+    "gemini-robotics-er-2-preview": {
+     "capabilities": {
+      "reasoning": {
+       "default": {
+        "type": "effort",
+        "value": "high"
+       },
+       "effort": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-robotics-er",
+     "id": "gemini-robotics-er-2-preview",
+     "name": "Gemini Robotics-ER 2 Preview",
+     "release_date": "2026-07-30",
+     "type": "chat"
+    },
+    "gemini-robotics-er-2-streaming-preview": {
+     "capabilities": {
+      "reasoning": {
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemini-robotics-er-live",
+     "id": "gemini-robotics-er-2-streaming-preview",
+     "name": "Gemini Robotics-ER 2 Streaming Preview",
+     "release_date": "2026-07-30",
+     "type": "realtime"
+    },
+    "gemma-4-26b-a4b-it": {
+     "capabilities": {
+      "reasoning": {
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemma",
+     "id": "gemma-4-26b-a4b-it",
+     "name": "Gemma 4 26B A4B IT",
+     "release_date": "2026-04-02",
+     "type": "chat"
+    },
+    "gemma-4-31b-it": {
+     "capabilities": {
+      "reasoning": {
+       "supported": true,
+       "toggle": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gemma",
+     "id": "gemma-4-31b-it",
+     "name": "Gemma 4 31B IT",
+     "release_date": "2026-04-02",
+     "type": "chat"
+    },
+    "genie-4": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "genie",
+     "id": "genie-4",
+     "name": "Genie 4",
+     "release_date": "2026-11-19",
+     "type": "realtime"
+    },
+    "lyria-3-clip-preview": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "lyria-clip",
+     "id": "lyria-3-clip-preview",
+     "name": "Lyria 3 Clip Preview",
+     "release_date": "2026-03-25",
+     "type": "audio"
+    },
+    "lyria-3-pro-preview": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "lyria-pro",
+     "id": "lyria-3-pro-preview",
+     "name": "Lyria 3 Pro Preview",
+     "release_date": "2026-03-25",
+     "type": "audio"
+    },
+    "lyria-3.5": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "lyria",
+     "id": "lyria-3.5",
+     "name": "Lyria 3.5",
+     "release_date": "2026-09-03",
+     "type": "audio"
+    },
+    "lyria-realtime-exp": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "lyria-realtime",
+     "id": "lyria-realtime-exp",
+     "name": "Lyria Realtime Experimental",
+     "release_date": "2025-05-20",
+     "status": "alpha",
+     "type": "realtime"
+    }
+   }
+  },
+  "openai": {
+   "models": {
+    "chat-latest": {
+     "capabilities": {
+      "reasoning": {
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt",
+     "id": "chat-latest",
+     "name": "Chat Latest",
+     "release_date": "2026-05-05",
+     "type": "chat"
+    },
+    "chatgpt-image-latest": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-image",
+     "id": "chatgpt-image-latest",
+     "name": "chatgpt-image-latest",
+     "release_date": "2025-12-16",
+     "status": "deprecated",
+     "type": "image"
+    },
+    "gpt-4.1": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt",
+     "id": "gpt-4.1",
+     "name": "GPT-4.1",
+     "release_date": "2025-04-14",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-4.1-mini": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-mini",
+     "id": "gpt-4.1-mini",
+     "name": "GPT-4.1 mini",
+     "release_date": "2025-04-14",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-4o": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt",
+     "id": "gpt-4o",
+     "name": "GPT-4o",
+     "release_date": "2024-05-13",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-4o-2024-08-06": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt",
+     "id": "gpt-4o-2024-08-06",
+     "name": "GPT-4o (2024-08-06)",
+     "release_date": "2024-08-06",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-4o-2024-11-20": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt",
+     "id": "gpt-4o-2024-11-20",
+     "name": "GPT-4o (2024-11-20)",
+     "release_date": "2024-11-20",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-4o-mini": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-mini",
+     "id": "gpt-4o-mini",
+     "name": "GPT-4o mini",
+     "release_date": "2024-07-18",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-4o-mini-transcribe": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-transcribe-mini",
+     "id": "gpt-4o-mini-transcribe",
+     "name": "GPT-4o Mini Transcribe",
+     "release_date": "2025-03-20",
+     "status": "deprecated",
+     "type": "transcription"
+    },
+    "gpt-4o-mini-tts": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-tts-mini",
+     "id": "gpt-4o-mini-tts",
+     "name": "GPT-4o Mini TTS",
+     "release_date": "2025-03-20",
+     "status": "deprecated",
+     "type": "speech"
+    },
+    "gpt-4o-transcribe": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-transcribe",
+     "id": "gpt-4o-transcribe",
+     "name": "GPT-4o Transcribe",
+     "release_date": "2025-03-20",
+     "status": "deprecated",
+     "type": "transcription"
+    },
+    "gpt-4o-transcribe-diarize": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-transcribe",
+     "id": "gpt-4o-transcribe-diarize",
+     "name": "GPT-4o Transcribe Diarize",
+     "release_date": "2025-10-17",
+     "status": "deprecated",
+     "type": "transcription"
+    },
+    "gpt-5": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt",
+     "id": "gpt-5",
+     "name": "GPT-5",
+     "release_date": "2025-08-07",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-5-mini": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-mini",
+     "id": "gpt-5-mini",
+     "name": "GPT-5 Mini",
+     "release_date": "2025-08-07",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-5-nano": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "minimal",
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-nano",
+     "id": "gpt-5-nano",
+     "name": "GPT-5 Nano",
+     "release_date": "2025-08-07",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-5-pro": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-pro",
+     "id": "gpt-5-pro",
+     "name": "GPT-5 Pro",
+     "release_date": "2025-10-06",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-5-search-api": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt",
+     "id": "gpt-5-search-api",
+     "name": "GPT-5 Search API",
+     "release_date": "2025-10-14",
+     "type": "chat"
+    },
+    "gpt-5.1": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt",
+     "id": "gpt-5.1",
+     "name": "GPT-5.1",
+     "release_date": "2025-11-13",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-5.2": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt",
+     "id": "gpt-5.2",
+     "name": "GPT-5.2",
+     "release_date": "2025-12-11",
+     "type": "chat"
+    },
+    "gpt-5.2-pro": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "medium",
+        "high",
+        "xhigh"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-pro",
+     "id": "gpt-5.2-pro",
+     "name": "GPT-5.2 Pro",
+     "release_date": "2025-12-11",
+     "type": "chat"
+    },
+    "gpt-5.3-codex": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-codex",
+     "id": "gpt-5.3-codex",
+     "name": "GPT-5.3 Codex",
+     "release_date": "2026-02-05",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-5.4": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt",
+     "id": "gpt-5.4",
+     "name": "GPT-5.4",
+     "release_date": "2026-03-05",
+     "type": "chat"
+    },
+    "gpt-5.4-mini": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-mini",
+     "id": "gpt-5.4-mini",
+     "name": "GPT-5.4 mini",
+     "release_date": "2026-03-17",
+     "type": "chat"
+    },
+    "gpt-5.4-nano": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-nano",
+     "id": "gpt-5.4-nano",
+     "name": "GPT-5.4 nano",
+     "release_date": "2026-03-17",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-5.4-pro": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "medium",
+        "high",
+        "xhigh"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-pro",
+     "id": "gpt-5.4-pro",
+     "name": "GPT-5.4 Pro",
+     "release_date": "2026-03-05",
+     "type": "chat"
+    },
+    "gpt-5.5": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt",
+     "id": "gpt-5.5",
+     "name": "GPT-5.5",
+     "release_date": "2026-04-23",
+     "type": "chat"
+    },
+    "gpt-5.5-pro": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "medium",
+        "high",
+        "xhigh"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-pro",
+     "id": "gpt-5.5-pro",
+     "name": "GPT-5.5 Pro",
+     "release_date": "2026-04-23",
+     "type": "chat"
+    },
+    "gpt-5.6": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-sol",
+     "id": "gpt-5.6",
+     "name": "GPT-5.6",
+     "release_date": "2026-07-09",
+     "type": "chat"
+    },
+    "gpt-5.6-cyber": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt",
+     "id": "gpt-5.6-cyber",
+     "name": "GPT-5.6 Cyber",
+     "release_date": "2026-08-07",
+     "type": "chat"
+    },
+    "gpt-5.6-luna": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-luna",
+     "id": "gpt-5.6-luna",
+     "name": "GPT-5.6 Luna",
+     "release_date": "2026-07-09",
+     "type": "chat"
+    },
+    "gpt-5.6-sol": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-sol",
+     "id": "gpt-5.6-sol",
+     "name": "GPT-5.6 Sol",
+     "release_date": "2026-07-09",
+     "type": "chat"
+    },
+    "gpt-5.6-terra": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-terra",
+     "id": "gpt-5.6-terra",
+     "name": "GPT-5.6 Terra",
+     "release_date": "2026-07-09",
+     "type": "chat"
+    },
+    "gpt-6-astra": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-astra",
+     "id": "gpt-6-astra",
+     "name": "GPT-6 Astra",
+     "release_date": "2026-09-04",
+     "type": "chat"
+    },
+    "gpt-6-astra-healthcare": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-astra",
+     "id": "gpt-6-astra-healthcare",
+     "name": "GPT-6 Astra Healthcare",
+     "release_date": "2026-11-24",
+     "type": "chat"
+    },
+    "gpt-6-cyber": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt",
+     "id": "gpt-6-cyber",
+     "name": "GPT-6 Cyber",
+     "release_date": "2026-11-05",
+     "type": "chat"
+    },
+    "gpt-6-luna": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-luna",
+     "id": "gpt-6-luna",
+     "name": "GPT-6 Luna",
+     "release_date": "2026-09-22",
+     "type": "chat"
+    },
+    "gpt-6-sol": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-sol",
+     "id": "gpt-6-sol",
+     "name": "GPT-6 Sol",
+     "release_date": "2026-09-22",
+     "type": "chat"
+    },
+    "gpt-6.1-sol": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-sol",
+     "id": "gpt-6.1-sol",
+     "name": "GPT-6.1 Sol",
+     "release_date": "2026-09-29",
+     "type": "chat"
+    },
+    "gpt-6.1-sol-healthcare": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-sol",
+     "id": "gpt-6.1-sol-healthcare",
+     "name": "GPT-6.1 Sol Healthcare",
+     "release_date": "2026-11-24",
+     "type": "chat"
+    },
+    "gpt-6.1-terra": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-terra",
+     "id": "gpt-6.1-terra",
+     "name": "GPT-6.1 Terra",
+     "release_date": "2026-10-26",
+     "type": "chat"
+    },
+    "gpt-6.2-astra": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-astra",
+     "id": "gpt-6.2-astra",
+     "name": "GPT-6.2 Astra",
+     "release_date": "2026-11-17",
+     "type": "chat"
+    },
+    "gpt-6.2-astra-healthcare": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-astra",
+     "id": "gpt-6.2-astra-healthcare",
+     "name": "GPT-6.2 Astra Healthcare",
+     "release_date": "2026-11-24",
+     "type": "chat"
+    },
+    "gpt-6.2-sol": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-sol",
+     "id": "gpt-6.2-sol",
+     "name": "GPT-6.2 Sol",
+     "release_date": "2026-11-17",
+     "type": "chat"
+    },
+    "gpt-6.2-sol-healthcare": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-sol",
+     "id": "gpt-6.2-sol-healthcare",
+     "name": "GPT-6.2 Sol Healthcare",
+     "release_date": "2026-11-24",
+     "type": "chat"
+    },
+    "gpt-audio": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-audio",
+     "id": "gpt-audio",
+     "name": "GPT-Audio",
+     "release_date": "2025-08-28",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-audio-1.5": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-audio",
+     "id": "gpt-audio-1.5",
+     "name": "GPT-Audio-1.5",
+     "release_date": "2026-02-23",
+     "type": "chat"
+    },
+    "gpt-audio-mini": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-audio-mini",
+     "id": "gpt-audio-mini",
+     "name": "GPT-Audio Mini",
+     "release_date": "2025-10-06",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "gpt-daybreak-blue-latest": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": true,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-sol",
+     "id": "gpt-daybreak-blue-latest",
+     "name": "Daybreak Blue",
+     "release_date": "2026-08-07",
+     "type": "chat"
+    },
+    "gpt-daybreak-red-latest": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt",
+     "id": "gpt-daybreak-red-latest",
+     "name": "Daybreak Red",
+     "release_date": "2026-08-07",
+     "type": "chat"
+    },
+    "gpt-image-1-mini": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-image-mini",
+     "id": "gpt-image-1-mini",
+     "name": "gpt-image-1-mini",
+     "release_date": "2025-09-26",
+     "status": "deprecated",
+     "type": "image"
+    },
+    "gpt-image-1.5": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-image",
+     "id": "gpt-image-1.5",
+     "name": "gpt-image-1.5",
+     "release_date": "2025-11-25",
+     "status": "deprecated",
+     "type": "image"
+    },
+    "gpt-image-2": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-image",
+     "id": "gpt-image-2",
+     "name": "gpt-image-2",
+     "release_date": "2026-04-21",
+     "status": "deprecated",
+     "type": "image"
+    },
+    "gpt-image-2.5-flare": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-image",
+     "id": "gpt-image-2.5-flare",
+     "name": "GPT Image 2.5 Flare",
+     "release_date": "2026-09-08",
+     "type": "image"
+    },
+    "gpt-image-2.5-sunburst": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-image",
+     "id": "gpt-image-2.5-sunburst",
+     "name": "GPT Image 2.5 Sunburst",
+     "release_date": "2026-09-08",
+     "type": "image"
+    },
+    "gpt-image-2.6-flare": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-image",
+     "id": "gpt-image-2.6-flare",
+     "name": "GPT Image 2.6 Flare",
+     "release_date": "2026-10-28",
+     "type": "image"
+    },
+    "gpt-image-2.6-sunburst": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-image",
+     "id": "gpt-image-2.6-sunburst",
+     "name": "GPT Image 2.6 Sunburst",
+     "release_date": "2026-10-28",
+     "type": "image"
+    },
+    "gpt-live-1": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-live",
+     "id": "gpt-live-1",
+     "name": "GPT-Live 1",
+     "release_date": "2026-09-10",
+     "type": "realtime"
+    },
+    "gpt-live-1.1": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-live",
+     "id": "gpt-live-1.1",
+     "name": "GPT-Live 1.1",
+     "release_date": "2026-11-19",
+     "type": "realtime"
+    },
+    "gpt-live-transcribe": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-transcribe",
+     "id": "gpt-live-transcribe",
+     "name": "GPT-Live-Transcribe",
+     "release_date": "2026-07-28",
+     "type": "transcription"
+    },
+    "gpt-realtime": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-realtime",
+     "id": "gpt-realtime",
+     "name": "GPT-Realtime",
+     "release_date": "2025-08-28",
+     "status": "deprecated",
+     "type": "realtime"
+    },
+    "gpt-realtime-1.5": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-realtime",
+     "id": "gpt-realtime-1.5",
+     "name": "GPT-Realtime-1.5",
+     "release_date": "2026-02-23",
+     "type": "realtime"
+    },
+    "gpt-realtime-2": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-realtime",
+     "id": "gpt-realtime-2",
+     "name": "GPT-Realtime-2",
+     "release_date": "2026-05-07",
+     "type": "realtime"
+    },
+    "gpt-realtime-2.1": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-realtime",
+     "id": "gpt-realtime-2.1",
+     "name": "GPT-Realtime-2.1",
+     "release_date": "2026-07-06",
+     "type": "realtime"
+    },
+    "gpt-realtime-2.1-mini": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-realtime-mini",
+     "id": "gpt-realtime-2.1-mini",
+     "name": "GPT-Realtime-2.1 Mini",
+     "release_date": "2026-07-06",
+     "type": "realtime"
+    },
+    "gpt-realtime-mini": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "gpt-realtime-mini",
+     "id": "gpt-realtime-mini",
+     "name": "GPT-Realtime Mini",
+     "release_date": "2025-10-06",
+     "status": "deprecated",
+     "type": "realtime"
+    },
+    "gpt-realtime-translate": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-realtime-translate",
+     "id": "gpt-realtime-translate",
+     "name": "GPT-Realtime-Translate",
+     "release_date": "2026-05-07",
+     "type": "realtime"
+    },
+    "gpt-realtime-whisper": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "whisper",
+     "id": "gpt-realtime-whisper",
+     "name": "GPT Realtime Whisper",
+     "release_date": "2026-05-07",
+     "type": "transcription"
+    },
+    "gpt-transcribe": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-transcribe",
+     "id": "gpt-transcribe",
+     "name": "GPT-Transcribe",
+     "release_date": "2026-07-28",
+     "type": "transcription"
+    },
+    "o3": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "o",
+     "id": "o3",
+     "name": "o3",
+     "release_date": "2025-04-16",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "o3-pro": {
+     "capabilities": {
+      "reasoning": {
+       "effort": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "supported": true
+      },
+      "temperature": false,
+      "tools": {
+       "supported": true
+      }
+     },
+     "family": "o-pro",
+     "id": "o3-pro",
+     "name": "o3-pro",
+     "release_date": "2025-06-10",
+     "status": "deprecated",
+     "type": "chat"
+    },
+    "omni-moderation-latest": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "omni-moderation",
+     "id": "omni-moderation-latest",
+     "name": "omni-moderation",
+     "release_date": "2024-09-26",
+     "type": "chat"
+    },
+    "text-embedding-3-large": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "text-embedding",
+     "id": "text-embedding-3-large",
+     "name": "text-embedding-3-large",
+     "release_date": "2024-01-25",
+     "type": "embedding"
+    },
+    "text-embedding-3-small": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "text-embedding",
+     "id": "text-embedding-3-small",
+     "name": "text-embedding-3-small",
+     "release_date": "2024-01-25",
+     "type": "embedding"
+    },
+    "text-embedding-ada-002": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "text-embedding",
+     "id": "text-embedding-ada-002",
+     "name": "text-embedding-ada-002",
+     "release_date": "2022-12-15",
+     "type": "embedding"
+    },
+    "tts-1": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-tts",
+     "id": "tts-1",
+     "name": "TTS-1",
+     "release_date": "2023-11-06",
+     "status": "deprecated",
+     "type": "speech"
+    },
+    "tts-1-hd": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": false,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "gpt-tts",
+     "id": "tts-1-hd",
+     "name": "TTS-1 HD",
+     "release_date": "2023-11-06",
+     "status": "deprecated",
+     "type": "speech"
+    },
+    "whisper-1": {
+     "capabilities": {
+      "reasoning": {
+       "supported": false
+      },
+      "temperature": true,
+      "tools": {
+       "supported": false
+      }
+     },
+     "family": "whisper",
+     "id": "whisper-1",
+     "name": "Whisper",
+     "release_date": "2023-03-01",
+     "status": "deprecated",
+     "type": "transcription"
+    }
+   }
+  }
+ },
+ "source": "https://models.dev/experimental/v2.0/api.json"
+}

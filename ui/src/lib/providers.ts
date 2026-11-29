@@ -1,4 +1,4 @@
-import type { Access, AgentOverride, OptionRule, OptionSpec, OptionValue, Probes, ProjectConfig, ProviderId, ProviderInfo, RuntimeProviderId } from "@/lib/api";
+import type { Access, AgentOverride, OptionCap, OptionRule, OptionSpec, OptionValue, Probes, ProjectConfig, ProviderId, ProviderInfo, RuntimeProviderId } from "@/lib/api";
 import { probeKey } from "@/lib/api";
 
 /** Id con el que se ejecuta (empresa, acceso): el del CLI de la empresa, o la propia empresa. */
@@ -44,4 +44,39 @@ export function optionsSupported(probes: Probes | null, provider: string, model:
   const out = { ...(hit.options_supported ?? {}) };
   if (!("temperature" in out) && hit.temperature_supported != null) out.temperature = hit.temperature_supported;
   return out;
+}
+
+/**
+ * Las opciones del proveedor tal como las admite el modelo (misma regla que el backend,
+ * `caps.narrow`): sin las que no tiene y con solo sus niveles. Lo desconocido se ofrece entero.
+ */
+export function narrowSpecs(specs: OptionSpec[], caps: Record<string, OptionCap> | undefined): { specs: OptionSpec[]; hidden: OptionSpec[] } {
+  const out: OptionSpec[] = [];
+  const hidden: OptionSpec[] = [];
+  for (const s of specs) {
+    const cap = caps?.[s.key];
+    if (!cap || cap.supported === null) {
+      out.push(s);
+    } else if (cap.supported === false) {
+      hidden.push(s);
+    } else if (s.kind === "choice" && cap.choices) {
+      const choices = (s.choices ?? []).filter((c) => c.value === s.unset || cap.choices!.includes(c.value));
+      if (choices.some((c) => c.value !== s.unset)) out.push({ ...s, choices });
+      else hidden.push(s);
+    } else {
+      out.push(s);
+    }
+  }
+  return { specs: out, hidden };
+}
+
+const SOURCE_HINT: Record<NonNullable<OptionCap["source"]>, string> = {
+  provider: "según el proveedor",
+  catalog: "según models.dev",
+  probe: "confirmado al probar",
+};
+
+/** De donde sale lo que se sabe de la opcion para este modelo. */
+export function capHint(cap: OptionCap | undefined): string {
+  return cap?.source && cap.supported !== null ? SOURCE_HINT[cap.source] : "sin confirmar para este modelo · usa Probar";
 }

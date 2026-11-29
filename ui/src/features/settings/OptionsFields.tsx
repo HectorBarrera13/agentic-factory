@@ -1,11 +1,15 @@
 import { Field } from "@/components/ui";
-import type { OptionRule, OptionSpec, OptionValue } from "@/lib/api";
+import type * as React from "react";
+import type { OptionCap, OptionRule, OptionSpec, OptionValue, RuntimeProviderId } from "@/lib/api";
+import { capHint, narrowSpecs } from "@/lib/providers";
 import { cn } from "@/lib/utils";
+import { useModelCaps } from "./ModelPicker";
 import { NumberField } from "./TemperatureField";
 
 /**
  * Controles de las opciones de modelo que declara el driver (temperatura, esfuerzo, ...).
- * No sabe de proveedores: dibuja segun `kind` y aplica las reglas que manda el backend.
+ * No sabe de proveedores: dibuja segun `kind`, aplica las reglas que manda el backend y,
+ * con `caps`, solo lo que admite el modelo elegido (con sus niveles y de donde sale el dato).
  */
 export function OptionsFields({
   labelSuffix,
@@ -15,6 +19,7 @@ export function OptionsFields({
   inherited,
   onChange,
   supported,
+  caps,
   layout = "field",
 }: {
   /** se agrega a la etiqueta accesible de cada control ("por defecto", "coder"...) */
@@ -28,9 +33,23 @@ export function OptionsFields({
   onChange: (key: string, value: OptionValue | null) => void;
   /** prueba del modelo por opcion (false = la rechazo) */
   supported: Record<string, boolean>;
+  /** capacidades del modelo elegido (undefined = sin modelo: se muestra todo) */
+  caps?: Record<string, OptionCap>;
   layout?: "field" | "row";
 }) {
+  const narrowed = narrowSpecs(specs, caps);
+  const hidden = narrowed.hidden;
+  specs = narrowed.specs;
+  const hiddenNote = hidden.length ? (
+    <p className="text-[11px] text-muted-foreground">
+      Este modelo no usa {hidden.map((s) => s.label.toLowerCase()).join(", ")} ({capHint(caps?.[hidden[0].key])}): no se
+      enviará.
+    </p>
+  ) : null;
   if (!specs.length) {
+    if (hidden.length) {
+      return layout === "row" ? <div className="grid grid-cols-[8rem_1fr] gap-3"><span />{hiddenNote}</div> : hiddenNote;
+    }
     return layout === "row" ? null : (
       <p className="text-xs text-muted-foreground">Este proveedor no tiene opciones ajustables.</p>
     );
@@ -49,9 +68,11 @@ export function OptionsFields({
     <>
       {specs.map((s) => {
         const own = values[s.key] ?? null;
+        const cap = caps?.[s.key];
         const control = (
           <OptionControl
-            spec={s}
+            spec={withModelDefault(s, cap)}
+            hint={caps ? capHint(cap) : undefined}
             label={`${s.label} ${labelSuffix}`}
             own={own}
             shown={shown[s.key]}
@@ -72,12 +93,21 @@ export function OptionsFields({
           </Field>
         );
       })}
+      {layout === "row" && hiddenNote ? <div className="grid grid-cols-[8rem_1fr] gap-3"><span />{hiddenNote}</div> : hiddenNote}
     </>
   );
 }
 
+/** "Por defecto" dice que nivel usara el modelo si se sabe ("Por defecto · Medio"). */
+function withModelDefault(s: OptionSpec, cap: OptionCap | undefined): OptionSpec {
+  if (s.kind !== "choice" || !cap?.default || !s.choices) return s;
+  const named = s.choices.find((c) => c.value === cap.default)?.label ?? cap.default;
+  return { ...s, choices: s.choices.map((c) => (c.value === s.unset ? { ...c, label: `${c.label} · ${named}` } : c)) };
+}
+
 function OptionControl({
   spec: s,
+  hint,
   label,
   own,
   shown,
@@ -87,6 +117,8 @@ function OptionControl({
   disabledReason,
 }: {
   spec: OptionSpec;
+  /** de donde sale lo que se sabe de la opcion para el modelo */
+  hint?: string;
   label: string;
   own: OptionValue | null;
   shown: OptionValue | null;
@@ -95,8 +127,10 @@ function OptionControl({
   supported?: boolean;
   disabledReason?: string;
 }) {
+  const hintLine = hint ? <p className="text-[10px] text-muted-foreground">{hint}</p> : null;
   if (s.kind === "number") {
     return (
+      <div className="space-y-0.5">
       <NumberField
         label={label}
         noun={s.label.toLowerCase()}
@@ -109,6 +143,8 @@ function OptionControl({
         supported={supported}
         disabledReason={disabledReason}
       />
+      {hintLine}
+      </div>
     );
   }
   const choices = s.kind === "bool"
@@ -153,6 +189,22 @@ function OptionControl({
       ) : supported === false && current !== (s.unset ?? "") ? (
         <p className="text-[11px] text-warning">Este modelo no acepta {s.label.toLowerCase()}: no se enviará.</p>
       ) : null}
+      {hintLine}
     </div>
   );
+}
+
+/** OptionsFields con las capacidades del modelo elegido (las mismas que usa el backend). */
+export function ModelOptionsFields({
+  runtime,
+  model,
+  providersVersion = 0,
+  ...props
+}: Omit<React.ComponentProps<typeof OptionsFields>, "caps"> & {
+  runtime: RuntimeProviderId;
+  model: string;
+  providersVersion?: number;
+}) {
+  const caps = useModelCaps(runtime, model, providersVersion);
+  return <OptionsFields {...props} caps={caps} />;
 }

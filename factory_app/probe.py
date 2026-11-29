@@ -183,12 +183,16 @@ def probe(provider: str, model: str, llm=None, temperature: float | None = 0.2,
     quita. Si el proveedor rechaza una opcion, se reintenta sin ella y queda marcada como no
     admitida por ese modelo (los agentes dejaran de enviarla)."""
     from .models import build_llm
+    from .providers import model_caps
 
     driver = drivers.get(provider)
     asked = {**(options or {})}
     if temperature is not None:
         asked.setdefault("temperature", temperature)
-    effective = driver.resolve(asked).effective
+    # lo que el modelo admite segun proveedor/catalogo (sin los rechazos de pruebas
+    # anteriores: se vuelve a intentar todo, puede haber cambiado)
+    caps = {k: c for k, c in model_caps(provider, model).items() if c.source != "probe"}
+    effective = driver.resolve(asked, caps).effective
     if temperature is None:
         effective.pop("temperature", None)
     _mark(provider, model, True)
@@ -268,9 +272,11 @@ def record_runtime_failure(provider: str, model: str, phase: str, exc: BaseExcep
     return outcome
 
 
-def probe_in_background(pairs: list[tuple[str, str]], max_age: float = 3600) -> list[str]:
+def probe_in_background(pairs: list[tuple[str, str]], max_age: float = 3600,
+                        options=None) -> list[str]:
     """Prueba en un hilo los pares sin un resultado OK reciente (los fallos se reintentan:
-    pudo cambiar la clave, el plan o el servidor). Devuelve las claves lanzadas."""
+    pudo cambiar la clave, el plan o el servidor). `options(provider, model)`: las opciones
+    configuradas a probar. Devuelve las claves lanzadas."""
     now = time.time()
 
     def fresh(hit: dict | None) -> bool:
@@ -280,7 +286,10 @@ def probe_in_background(pairs: list[tuple[str, str]], max_age: float = 3600) -> 
 
     def work():
         for p, m in pending:
-            probe(p, m)
+            if options is None:
+                probe(p, m)
+            else:
+                probe(p, m, options=options(p, m))
 
     if pending:
         threading.Thread(target=work, daemon=True, name="model-probe").start()

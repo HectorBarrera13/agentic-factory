@@ -365,6 +365,16 @@ class Agents(BaseModel):
                 seen.append(pair)
         return seen
 
+    def options_in_use(self, provider: str, model: str) -> dict[str, OptionValue]:
+        """Opciones pedidas por los roles que usan (proveedor, modelo): lo que su prueba
+        debe intentar enviar (si dos roles piden valores distintos, gana el primero)."""
+        out: dict[str, OptionValue] = {}
+        for role in ROLES:
+            if self.provider_model_for(role) == (provider, model):
+                for k, v in self.options_for(role).items():
+                    out.setdefault(k, v)
+        return out
+
     def options_for(self, role: str) -> dict[str, OptionValue]:
         """Opciones pedidas para el rol: las por defecto con las suyas encima."""
         own = (self.roles.get(role) or AgentSettings()).options or {}

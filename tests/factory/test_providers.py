@@ -171,14 +171,20 @@ def test_ollama_and_openai_compatible_use_the_configured_url():
         seen.append(str(request.url))
         if request.url.path == "/api/tags":
             return httpx.Response(200, json={"models": [{"name": "llama3.2:3b"}]})
+        if request.url.path == "/api/show":  # capacidades del modelo (piensa o no)
+            assert json.loads(request.content) == {"model": "llama3.2:3b"}
+            return httpx.Response(200, json={"capabilities": ["completion", "tools"]})
         assert "authorization" not in request.headers  # clave opcional
         return httpx.Response(200, json={"data": [{"id": "local-model"}]})
 
     _mock(handler)
     assert providers.list_models("ollama")[0]["id"] == "llama3.2:3b"
+    # sin "thinking" en sus capacidades: el modelo no tiene esfuerzo (lo dijo Ollama)
+    assert providers.model_caps("ollama", "llama3.2:3b")["effort"].supported is False
     credentials.save("openai_compatible", url="http://127.0.0.1:1234")
     assert providers.list_models("openai_compatible")[0]["id"] == "local-model"
-    assert seen == ["http://localhost:11434/api/tags", "http://127.0.0.1:1234/v1/models"]
+    assert seen == ["http://localhost:11434/api/tags", "http://localhost:11434/api/show",
+                    "http://127.0.0.1:1234/v1/models"]
 
 
 @pytest.mark.parametrize(

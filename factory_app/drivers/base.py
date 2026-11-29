@@ -17,6 +17,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple, Protocol
 
+from .caps import ModelCaps, narrow
 from .options import Option, Resolved, Rule, resolve
 
 
@@ -42,6 +43,10 @@ class Http(Protocol):
     def key(self) -> str | None: ...
     def require_key(self) -> str: ...
     def require_url(self) -> str: ...
+    def post(self, url: str, body: dict, headers: dict | None = None) -> dict: ...
+    # modelos del catalogo models.dev para `Driver.catalog` (id, label, caps): para accesos
+    # sin endpoint de listado (CLI)
+    def catalog_models(self) -> list[dict]: ...
 
 
 # (clase BaseLlm de ADK, kwargs del constructor). El core la envuelve con su reintento.
@@ -57,13 +62,20 @@ class Driver:
     description: str
     # construye el LLM de ADK para un modelo con las credenciales y opciones resueltas
     build: Callable[[str, Credentials, Options], LlmSpec]
-    # modelos de texto que ofrece (lista viva del endpoint, no escrita a mano)
+    # modelos de texto que ofrece (lista viva del endpoint, no escrita a mano). Cada uno:
+    # {"id", "label", "created"?, "caps"?}; `caps` = lo que el proveedor publica del modelo
+    # ({opcion: OptionCap}), la fuente mas fiable (ver caps.py)
     fetch_models: Callable[[Http], list[dict]]
     needs_key: bool = False
     needs_url: bool = False
     # opciones que admite (temperatura, esfuerzo...) y reglas entre ellas; ver options.py
     options: tuple[Option, ...] = ()
     rules: tuple[Rule, ...] = ()
+    # proveedor en models.dev (nombres y capacidades por modelo); None = no esta ahi
+    catalog: str | None = None
+    # GenerateContentConfig de la peticion a partir de las opciones efectivas; None = cada
+    # opcion con `config_field` va a su campo (lo demas lo traduce `build`)
+    configure: Callable[[Options], Any] | None = None
     # credenciales: variables de entorno de respaldo (por prioridad) y URL por defecto
     key_vars: tuple[str, ...] = ()
     url_var: str | None = None
@@ -88,12 +100,37 @@ class Driver:
         t = self.option("temperature")
         return None if t is None else (t.min or 0.0, t.max or 0.0)
 
-    def resolve(self, requested: Mapping[str, Any],
-                unsupported: set[str] | frozenset[str] = frozenset()) -> Resolved:
-        return resolve(self.options, self.rules, requested, unsupported)
+    def model_options(self, caps: ModelCaps | None = None) -> tuple[Option, ...]:
+        """Sus opciones tal como las admite un modelo (sin las que no tiene, con sus niveles)."""
+        caps = caps or {}
+        out = (narrow(o, caps.get(o.key)) for o in self.options)
+        return tuple(o for o in out if o is not None)
+
+    def resolve(self, requested: Mapping[str, Any], caps: ModelCaps | None = None) -> Resolved:
+        """Lo que se envia para `requested` con este driver y (si se sabe) este modelo."""
+        caps = caps or {}
+        options = self.model_options(caps)
+        kept = {o.key: o for o in options}
+        out = resolve(options, self.rules, requested)
+        declared = {o.key for o in self.options}
+        for key in list(out.notes):
+            if key not in declared:
+                continue
+            cap = caps.get(key)
+            if key not in kept and out.requested.get(key) == self.option(key).unset:
+                del out.notes[key]  # pidio "no enviar": nada que avisar
+            elif key not in kept:  # el modelo no la tiene
+                out.notes[key] = ("el modelo la rechazo en su prueba"
+                                  if cap and cap.source == "probe"
+                                  else "este modelo no la admite")
+            elif out.notes[key] == "valor no valido para este proveedor" and cap and cap.choices:
+                out.notes[key] = "nivel no disponible para este modelo"
+        return out
 
     def request_config(self, effective: Options) -> Any:
         """`GenerateContentConfig` de ADK con las opciones que van en la peticion."""
+        if self.configure is not None:
+            return self.configure(effective)
         from google.genai import types
 
         fields = {o.config_field: effective[o.key] for o in self.options
@@ -140,6 +177,11 @@ def require_url(provider: str, creds: Credentials) -> str:
         raise factory_error(
             f"falta la URL del servidor para {provider} (Ajustes > Proveedores)")
     return creds.url
+
+
+def reasoning(options: Options) -> dict:
+    """`reasoning_effort` para LiteLLM, que lo traduce a la API de cada proveedor."""
+    return {"reasoning_effort": options["effort"]} if "effort" in options else {}
 
 
 # errores de LiteLLM comunes a los proveedores que van por el (OpenAI, Ollama, compatibles)

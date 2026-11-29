@@ -10,7 +10,9 @@ from pathlib import Path
 from factory_app import credentials, drivers, project, providers
 
 CORE = ("orchestrator.py", "agents.py", "probe.py", "models.py", "request_retry.py",
-        "services.py", "loop_guard.py", "project.py", "credentials.py")
+        "services.py", "loop_guard.py", "project.py", "credentials.py",
+        "model_catalog.py", "providers.py", "drivers/caps.py", "drivers/options.py",
+        "drivers/base.py")
 
 
 def test_registry_is_the_single_catalog():

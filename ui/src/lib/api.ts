@@ -111,10 +111,24 @@ export interface ConnectionTest {
   models: number;
 }
 
+/** Lo que un modelo concreto admite de una opcion (proveedor > models.dev > prueba). */
+export interface OptionCap {
+  /** null = no se sabe (se ofrece todo y "Probar" confirma) */
+  supported: boolean | null;
+  /** niveles del modelo (opciones choice); null = todos los del proveedor */
+  choices: string[] | null;
+  /** nivel que usa el modelo si no se envia nada */
+  default: string | null;
+  source: "provider" | "catalog" | "probe" | null;
+}
+
 export interface ModelEntry {
   id: string;
   label: string;
   created?: string | number | null;
+  /** alias del CLI (no se sabe a que version apunta) */
+  alias?: boolean;
+  caps?: Record<string, OptionCap>;
 }
 
 export type ProbeStatus = "OK" | "NO_TOOLS" | "NO_ACCESS" | "QUOTA" | "INVALID_KEY" | "ERROR";
@@ -654,6 +668,8 @@ export const api = {
       "GET",
       `/api/providers/${enc(id)}/models?${q({ refresh: String(refresh) })}`,
     ),
+  modelCaps: (provider: RuntimeProviderId, model: string) =>
+    request<Record<string, OptionCap>>("GET", `/api/models/caps?${q({ provider, model })}`),
   probes: () => request<Probes>("GET", "/api/models/probes"),
   modelsInUse: () => request<{ items: ModelInUse[] }>("GET", "/api/models/in-use"),
   probe: (provider: RuntimeProviderId, model: string) =>
