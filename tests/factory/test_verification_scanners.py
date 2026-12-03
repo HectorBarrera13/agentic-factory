@@ -137,11 +137,14 @@ def test_integrity_allows_removing_an_xfail(git_sandbox):
 class CoderDeletesTest(FakeExecutor):
     def __init__(self, rel: str):
         super().__init__()
-        self.rel = rel
+        self.rel, self.rounds = rel, 0
 
     def run_agent(self, phase, context):
         if phase in {"implement", "fix"}:  # en el worktree del run, como el Coder real
-            work(self.rel).write_text("def test_one():\n    assert True\n")
+            # cada ronda cambia algo (un fix sin cambios se bloquea), sin restaurar el test
+            self.rounds += 1
+            work(self.rel).write_text(
+                f"# ronda {self.rounds}\ndef test_one():\n    assert True\n")
         return super().run_agent(phase, context)
 
 

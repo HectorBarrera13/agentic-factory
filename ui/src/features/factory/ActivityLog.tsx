@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import { ProviderLogo } from "@/components/ProviderLogo";
-import type { ActivityEvent } from "@/lib/api";
+import { BLOCK_COPY, type ActivityEvent } from "@/lib/api";
 import { formatDuration, toolPhrase } from "@/lib/activity";
 import { isSuccess } from "@/lib/phases";
 import { RoleIcon, roleInfo } from "@/lib/roles";
@@ -32,7 +32,7 @@ const PHASE_ROLE: Record<string, string> = {
   evidence: "evidence",
 };
 
-const DETAIL = new Set(["tool_start", "tool_end", "verify_cmd_start", "verify_cmd_end", "scan_start", "scan_end"]);
+const DETAIL = new Set(["tool_start", "tool_end", "verify_cmd_start", "verify_cmd_end", "scan_start", "scan_end", "llm_retry"]);
 
 interface Group {
   key: number;
@@ -56,9 +56,13 @@ export function groupActivity(events: ActivityEvent[]): Group[] {
   const groups: Group[] = [];
   let open: Group | null = null;
   for (const e of events) {
-    if (e.kind === "phase_start") {
-      open = { key: e.seq, start: e, items: [] };
+    if (e.kind === "phase_start" || e.kind === "baseline_start") {
+      // la linea base (comandos de verificacion antes del Coder) es un bloque propio
+      open = { key: e.seq, start: e.kind === "baseline_start" ? { ...e, phase: "baseline", role: "verify" } : e, items: [] };
       groups.push(open);
+    } else if (e.kind === "baseline_end" && open && open.start?.phase === "baseline") {
+      open.end = { ...e, phase: "baseline" };
+      open = null;
     } else if ((e.kind === "phase_end" || e.kind === "phase_error") && open && open.start?.phase === e.phase) {
       open.end = e;
       open = null;
@@ -146,7 +150,7 @@ function PhaseGroup({ group, all }: { group: Group; all: boolean }) {
         <div className="min-w-0 flex-1">
           <p className="text-xs">
             <span className="font-semibold">{info.label}</span>
-            <span className="text-muted-foreground"> · {s.phase === "fix" ? "corrige" : s.phase}</span>
+            <span className="text-muted-foreground"> · {s.phase === "fix" ? "corrige" : s.phase === "baseline" ? "línea base (antes del Coder)" : s.phase}</span>
           </p>
           {s.provider ? (
             <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
@@ -209,6 +213,7 @@ function collapse(items: ActivityEvent[]): ActivityEvent[] {
 
 function detailIcon(e: ActivityEvent) {
   const cls = "size-3 shrink-0";
+  if (e.kind === "llm_retry") return <RotateCcw className={cn(cls, "text-warning")} />;
   if (e.kind.endsWith("_start")) return <Loader2 className={cn(cls, "animate-spin text-primary")} />;
   const bad = e.kind === "scan_end" ? Boolean(e.blocked) : e.ok === false;
   if (bad) return <X className={cn(cls, "text-danger")} />;
@@ -218,6 +223,7 @@ function detailIcon(e: ActivityEvent) {
 }
 
 function detailText(e: ActivityEvent): string {
+  if (e.kind === "llm_retry") return retryText(e);
   if (e.kind.startsWith("verify_cmd")) return `${e.command}${e.returncode !== undefined && e.returncode !== null ? ` → ${e.returncode}` : ""}`;
   if (e.kind.startsWith("scan")) {
     if (e.kind === "scan_start") return "escáneres de seguridad…";
@@ -251,6 +257,13 @@ function EventRow({ e }: { e: ActivityEvent }) {
 
 type Tone = "info" | "warning" | "danger" | "success";
 
+/** Reintento ante 429/503: sin esto la fase parecia colgada mientras esperaba. */
+export function retryText(e: ActivityEvent): string {
+  const what = e.scope === "request" ? "petición al modelo" : `fase ${e.phase ?? ""}`.trim();
+  const wait = e.delay_s !== undefined ? ` en ${Math.round(e.delay_s)}s` : "";
+  return `reintento ${e.n ?? "?"}/${e.cap ?? "?"} de la ${what}${wait}${e.error ? ` — ${e.error}` : ""}`;
+}
+
 function describe(e: ActivityEvent): [React.ReactNode, React.ReactNode, Tone] {
   switch (e.kind) {
     case "gate_open":
@@ -259,16 +272,52 @@ function describe(e: ActivityEvent): [React.ReactNode, React.ReactNode, Tone] {
       const ok = e.decision === "APPROVED" || e.decision === "MODIFIED";
       return [ok ? <Check key="i" /> : <X key="i" />, <>Gate <b>{e.gate}</b>: {e.decision}{e.by ? <> · firmado por {e.by}</> : null}</>, ok ? "success" : "danger"];
     }
+    case "findings_resolved":
+      return [<ShieldCheck key="i" />, <>La re-review cerró {Array.isArray(e.findings) ? e.findings.join(", ") : e.findings}: veredicto RESOLVED comprobado contra el diff (no vuelve a clasificarse)</>, "success"];
     case "fix_round":
       return [
         <RotateCcw key="i" />,
-        <>Ronda de fix {e.n}{e.cap ? `/${e.cap}` : ""} por {e.fix === "verify" ? "verificación fallida" : `review${e.findings ? ` (${e.findings} finding(s))` : ""}`}: vuelve al Coder</>,
+        <>Ronda de fix {e.n}{e.cap ? `/${e.cap}` : ""} por {e.fix === "verify" ? "verificación fallida" : `review${Array.isArray(e.findings) ? ` (${e.findings.join(", ")})` : e.findings ? ` (${e.findings} finding(s))` : ""}`}: vuelve al Coder</>,
         "warning",
       ];
     case "paused":
       return [<Pause key="i" />, <>Run pausado{e.reason ? `: ${e.reason}` : ""}</>, "info"];
     case "resumed":
       return [<Play key="i" />, <>Run reanudado</>, "info"];
+    case "blocked":
+      return [
+        <AlertTriangle key="i" />,
+        <>Bloqueado ({BLOCK_COPY[e.cause!] ?? e.cause}; no es un fallo del CR): <span className="whitespace-pre-line">{e.reason}</span></>,
+        "warning",
+      ];
+    case "answer_retry":
+      return [<RotateCcw key="i" />, <>Respuesta inválida del modelo en <b>{e.phase}</b> ({e.reason}): se repite la fase {e.n}/{e.cap}</>, "warning"];
+    case "llm_retry":
+      return [<RotateCcw key="i" />, <>{retryText(e)}</>, "warning"];
+    case "resumed_from_gate":
+      return [<Play key="i" />, <>Reanudado desde el gate <b>{e.gate}</b>{e.by ? <> · firmado por {e.by}</> : null}{e.reason ? `: ${e.reason}` : ""}{e.restored?.length ? <> · restaurados del commit base: {e.restored.join(", ")}</> : null}</>, "success"];
+    case "coder_retry":
+      return [
+        <AlertTriangle key="i" />,
+        <>
+          El Coder no cerró la ronda{e.problems?.length ? <>: {e.problems.join("; ")}</> : " (terminó sin un finish_fix válido)"}. La fábrica le insiste en la misma fase ({e.n}/{e.cap})
+        </>,
+        "warning",
+      ];
+    case "reviewer_retry":
+      return [
+        <AlertTriangle key="i" />,
+        <>
+          {e.phase === "security" ? "Security" : "El Reviewer"} no dio un veredicto válido de los findings corregidos{e.problems?.length ? <>: {e.problems.join("; ")}</> : null}. La fábrica le insiste en la misma fase ({e.n}/{e.cap})
+        </>,
+        "warning",
+      ];
+    case "phase_recovered":
+      return [<AlertTriangle key="i" />, <>La fase {e.phase === "fix" ? "de fix" : "del Coder"} se había cortado a medias: el worktree volvió a su inicio y se repite entera</>, "warning"];
+    case "fix_no_changes":
+      return [<AlertTriangle key="i" />, <>El Coder terminó la ronda de fix sin cambiar código: la verificación repetirá el mismo resultado</>, "warning"];
+    case "baseline_warning":
+      return [<AlertTriangle key="i" />, <>Línea base: {e.reason}. No se culpará al cambio por esos fallos.</>, "warning"];
     case "escalated":
       return [<AlertTriangle key="i" />, <>Escalado a un humano: {e.reason}</>, "danger"];
     case "done":

@@ -30,7 +30,50 @@ WRITE_CAP = 60_000
 
 # Archivos leidos (o creados) en la fase ADK en curso. None = fuera de una fase: sin guarda.
 _phase_reads: ContextVar[set[str] | None] = ContextVar("phase_reads", default=None)
-READ_FIRST = "lee el archivo antes de reescribirlo (read_product_file / read_repo_file)"
+READ_FIRST = (
+    "lee el archivo antes de reescribirlo (read_product_file / read_repo_file) y REPITE esta "
+    "misma escritura con el contenido completo: nada se escribio"
+)
+
+# Escritura degenerada: el modelo manda un relleno en lugar del archivo (visto con codex en
+# CR-10: `content: "PLACEHOLDER"` borro js/storage.js y js/app.js y el run gasto sus 3 rondas
+# de fix contra tests rotos por eso, hasta escalar como si el CR fuera el problema).
+_PLACEHOLDER_RE = re.compile(
+    r"\W*(?:placeholder|todo|tbd|fixme|content|contenido|full content|\.\.\.|…|<[^<>\n]{0,40}>)\W*",
+    re.I,
+)
+SHRINK_MIN_BYTES = 400  # solo se protege lo que ya tiene contenido real
+SHRINK_RATIO = 0.10  # quedarse con menos del 10%...
+SHRINK_MAX_LINES = 3  # ...en 3 lineas o menos = no es una edicion, es un borrado
+
+
+def degenerate_content(old: str | None, content: str) -> str | None:
+    """Por que `content` no es una version real del archivo (`old` = version previa o None);
+    None si es normal. Lo usan la escritura (antes de escribir) y la reanudacion (archivos que
+    un run viejo ya dejo rotos en su rama)."""
+    stripped = content.strip()
+    if stripped and _PLACEHOLDER_RE.fullmatch(stripped):
+        return f"el contenido es un relleno ({stripped[:40]!r}), no el archivo"
+    if old is None or len(old) < SHRINK_MIN_BYTES:
+        return None
+    lines = stripped.count("\n") + 1 if stripped else 0
+    if len(content) < len(old) * SHRINK_RATIO and lines <= SHRINK_MAX_LINES:
+        return (f"quedan {lines} linea(s) de {old.count(chr(10)) + 1} "
+                "(se borro casi todo el archivo)")
+    return None
+
+
+def degenerate_write(path: Path, posix: str, content: str) -> str | None:
+    """Motivo para rechazar una escritura que destruiria el archivo; None si es normal."""
+    old = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
+    why = degenerate_content(old, content)
+    if why is None:
+        return None
+    if why.startswith("el contenido es un relleno"):
+        return f"{posix}: {why}. Nada se escribio: manda el contenido COMPLETO del archivo nuevo"
+    left = why.removeprefix("quedan ").replace("se borro", "borraria")
+    return (f"{posix}: la escritura dejaria {left}. Nada se escribio: "
+            "manda el contenido COMPLETO conservando lo que el cambio no toca")
 
 
 @contextlib.contextmanager
@@ -184,6 +227,15 @@ def run_baseline_verification() -> dict:
     Returns:
         {"ok": bool, "results": [{"command", "kind", "returncode", "stdout", "stderr"}, ...]}.
     """
+    return run_verification_commands(baseline=False)
+
+
+def run_verification_commands(baseline: bool) -> dict:
+    """Los comandos de verificacion del proyecto (no es una tool de agente).
+
+    baseline=True: los mismos comandos ANTES de que el Coder toque el worktree del run
+    (linea base para distinguir fallos de entorno / previos de los del cambio); sus eventos
+    en vivo llevan `baseline` para que la UI no los pinte como el paso de verificacion."""
     cfg = project().config.verify
     cwd = work_root()
     results = []
@@ -203,7 +255,8 @@ def run_baseline_verification() -> dict:
         }
     for command in cfg.commands:
         label = command.label()
-        activity.emit("verify_cmd_start", phase="verify", command=label, cmd_kind=command.kind)
+        activity.emit("verify_cmd_start", phase="verify", command=label, cmd_kind=command.kind,
+                      baseline=baseline or None)
         t0 = time.monotonic()
         try:
             # sin shell: argv explicito de la config, nunca texto del LLM
@@ -222,7 +275,7 @@ def run_baseline_verification() -> dict:
                     "stderr": f"timeout tras {cfg.timeout}s",
                 }
             )
-            _cmd_end(results[-1], t0)
+            _cmd_end(results[-1], t0, baseline)
             continue
         except FileNotFoundError:
             all_ok = False
@@ -235,7 +288,7 @@ def run_baseline_verification() -> dict:
                     "stderr": f"comando no encontrado: {command.argv()[0]}",
                 }
             )
-            _cmd_end(results[-1], t0)
+            _cmd_end(results[-1], t0, baseline)
             continue
         all_ok = all_ok and completed.returncode == 0
         results.append(
@@ -247,16 +300,16 @@ def run_baseline_verification() -> dict:
                 "stderr": completed.stderr[-3000:],
             }
         )
-        _cmd_end(results[-1], t0)
+        _cmd_end(results[-1], t0, baseline)
     return {"ok": all_ok, "results": results}
 
 
-def _cmd_end(result: dict, t0: float) -> None:
+def _cmd_end(result: dict, t0: float, baseline: bool = False) -> None:
     """Actividad en vivo: fin de un comando de verificacion (sin su salida)."""
     activity.emit(
         "verify_cmd_end", phase="verify", command=result["command"], cmd_kind=result["kind"],
         returncode=result["returncode"], ok=result["returncode"] == 0,
-        duration_ms=int((time.monotonic() - t0) * 1000),
+        duration_ms=int((time.monotonic() - t0) * 1000), baseline=baseline or None,
     )
 
 
@@ -311,6 +364,63 @@ def write_run_evidence(change_id: str, filename: str, content: str) -> dict:
     return {"ok": True, "path": path.relative_to(project().root).as_posix()}
 
 
+def _writable_target(relative_path: str) -> tuple[Path, str] | dict:
+    """(ruta absoluta, ruta posix) si el Coder puede escribir ahi; si no, el error."""
+    cfg = project().config
+    root = work_root()
+    candidate = (root / str(relative_path).replace("\\", "/")).resolve()
+    if root not in candidate.parents:
+        return {"ok": False, "error": "path escapes repository"}
+    posix = candidate.relative_to(root).as_posix()
+    denied = [*ALWAYS_NEVER_WRITE, *cfg.code.never_write, *_factory_areas()]
+    top = posix.split("/", 1)[0]
+    if _under(posix, denied) or top.startswith(".env"):
+        return {"ok": False, "error": f"write denied for {top!r} (least privilege)"}
+    if not _under(posix, cfg.code.writable):
+        return {"ok": False, "error": f"write allowed only under {tuple(cfg.code.writable)}"}
+    if candidate.is_dir():
+        return {"ok": False, "error": "target is a directory"}
+    return candidate, posix
+
+
+def edit_product_file(relative_path: str, old_text: str, new_text: str) -> dict:
+    """Targeted edit for the Coder: replace ONE exact fragment of an existing file.
+
+    Use it to change part of a large file without re-sending the whole file (CR-10: the
+    Coder could not re-emit a 20 KB js/app.js and every fix round ended without changes).
+    Same permissions and guards as write_product_file. To change several places, call it
+    once per fragment; to create a new file, use write_product_file.
+
+    Args:
+        relative_path: Existing file under one of the writable areas.
+        old_text: Exact text currently in the file (copied from read_product_file, with its
+            indentation). It must appear exactly ONCE: include enough surrounding lines.
+        new_text: Text that replaces it ("" deletes the fragment).
+
+    Returns:
+        {"ok": True, "path": ..., "bytes": n} or {"ok": False, "error": "..."}.
+    """
+    target = _writable_target(relative_path)
+    if isinstance(target, dict):
+        return target
+    candidate, posix = target
+    if not candidate.is_file():
+        return {"ok": False, "error": f"{posix}: no existe; para crearlo usa write_product_file"}
+    if not old_text:
+        return {"ok": False, "error": "old_text vacio: copia el fragmento exacto a reemplazar"}
+    current = candidate.read_text(encoding="utf-8", errors="replace")
+    found = current.count(old_text)
+    if found != 1:
+        why = ("no aparece tal cual (revisa espacios, sangria y saltos de linea; vuelve a "
+               "leer el archivo)" if found == 0 else
+               f"aparece {found} veces: agrega lineas vecinas para que sea unico")
+        return {"ok": False, "error": f"{posix}: old_text {why}. Nada se escribio"}
+    reads = _phase_reads.get()
+    if reads is not None:
+        reads.add(posix)  # el fragmento exacto demuestra que vio el archivo
+    return write_product_file(relative_path, current.replace(old_text, new_text, 1))
+
+
 def write_product_file(relative_path: str, content: str) -> dict:
     """Bounded write for the Coder: only the project's source and test areas.
 
@@ -328,22 +438,14 @@ def write_product_file(relative_path: str, content: str) -> dict:
     Returns:
         {"ok": True, "path": ..., "bytes": n} or {"ok": False, "error": "..."}.
     """
-    cfg = project().config
-    root = work_root()
-    candidate = (root / str(relative_path).replace("\\", "/")).resolve()
-    if root not in candidate.parents:
-        return {"ok": False, "error": "path escapes repository"}
-    posix = candidate.relative_to(root).as_posix()
-    denied = [*ALWAYS_NEVER_WRITE, *cfg.code.never_write, *_factory_areas()]
-    top = posix.split("/", 1)[0]
-    if _under(posix, denied) or top.startswith(".env"):
-        return {"ok": False, "error": f"write denied for {top!r} (least privilege)"}
-    if not _under(posix, cfg.code.writable):
-        return {"ok": False, "error": f"write allowed only under {tuple(cfg.code.writable)}"}
-    if candidate.is_dir():
-        return {"ok": False, "error": "target is a directory"}
+    target = _writable_target(relative_path)
+    if isinstance(target, dict):
+        return target
+    candidate, posix = target
     if len(content) > WRITE_CAP:
         return {"ok": False, "error": "file too large for one write"}
+    if why := degenerate_write(candidate, posix, content):
+        return {"ok": False, "error": why}
     reads = _phase_reads.get()
     if reads is not None and candidate.is_file() and posix not in reads:
         return {"ok": False, "error": f"{posix}: {READ_FIRST}"}

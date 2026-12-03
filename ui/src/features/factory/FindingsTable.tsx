@@ -50,6 +50,7 @@ function toVerdict(d: Draft): FindingVerdict {
 export function FindingsTable({
   items,
   pending,
+  resolved = [],
   verdicts,
   roles,
   signer,
@@ -59,6 +60,8 @@ export function FindingsTable({
 }: {
   items: Finding[];
   pending: string[];
+  /** cerrados por la re-review: veredicto RESOLVED comprobado contra el diff */
+  resolved?: string[];
   verdicts: string[];
   roles: string[];
   signer: Signer;
@@ -74,7 +77,7 @@ export function FindingsTable({
   const current = (f: Finding) => draft[f.id] ?? saved(f);
   const changed = items.filter((f) => draft[f.id] && draft[f.id].decision && !same(draft[f.id], saved(f)));
 
-  if (!items.length && !(editable && onAdd)) return null;
+  if (!items.length && !resolved.length && !(editable && onAdd)) return null;
 
   const edit = (f: Finding, patch: Partial<Draft>) => setDraft((d) => ({ ...d, [f.id]: { ...current(f), ...patch } }));
   const toggle = (id: string) =>
@@ -102,7 +105,9 @@ export function FindingsTable({
         title="Findings de review y seguridad"
         description={
           !items.length
-            ? "Sin findings en esta ronda"
+            ? resolved.length
+              ? `Sin findings abiertos. Resueltos por la re-review (verificados contra el diff): ${resolved.join(", ")}`
+              : "Sin findings en esta ronda"
             : pending.length
               ? `${pending.length} de ${items.length} sin clasificar`
               : `Los ${items.length} findings están clasificados`
@@ -128,6 +133,11 @@ export function FindingsTable({
             Roles autorizados: {roles.join(", ")}.
           </Callout>
         </div>
+      ) : null}
+      {resolved.length && items.length ? (
+        <p className="px-4 pt-3 text-xs text-muted-foreground">
+          Resueltos por la re-review (verificados contra el diff, no se clasifican): {resolved.join(", ")}
+        </p>
       ) : null}
       {adding && onAdd ? <AddFindingForm onCancel={() => setAdding(false)} onAdd={async (f) => { await onAdd(f); setAdding(false); }} /> : null}
       {items.length ? (

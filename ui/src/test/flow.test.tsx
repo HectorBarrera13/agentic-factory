@@ -93,6 +93,38 @@ describe("deriveFlow", () => {
     expect(flow.byId.verify.commands).toEqual([{ command: "pytest", status: "failed", duration_ms: 900 }]);
   });
 
+  it("reanudar desde el gate del plan limpia lo posterior y sus rondas", () => {
+    const events = [
+      ...coderWorking(),
+      ev("phase_end", { phase: "implement", role: "coder", duration_ms: 1000 }),
+      ev("phase_end", { phase: "verify", role: "verify", ok: false, tests: 4, failed: 1 }),
+      ev("fix_round", { fix: "verify", n: 3, cap: 3 }),
+      ev("escalated", { reason: "verification FAIL tras 3 rondas de fix (tope 3)" }),
+      ev("resumed_from_gate", { gate: "plan" }),
+    ];
+    const flow = deriveFlow(state(), events, PHASES, false);
+    expect(flow.loops).toEqual([]);
+    expect(flow.byId.coder).toMatchObject({ status: "idle", runs: 0 });
+    expect(flow.byId.verify.status).toBe("idle");
+    expect(flow.byId.g_plan).toMatchObject({ status: "done", decision: "APPROVED" });
+    expect(flow.byId.intake.status).toBe("done");
+  });
+
+  it("reanudar conservando el código deja al Coder hecho y solo limpia lo que sigue", () => {
+    const events = [
+      ...coderWorking(),
+      ev("phase_end", { phase: "implement", role: "coder", duration_ms: 1000 }),
+      ev("phase_end", { phase: "verify", role: "verify", ok: false, tests: 4, failed: 1 }),
+      ev("fix_round", { fix: "verify", n: 3, cap: 3 }),
+      ev("escalated", { reason: "verification FAIL tras 3 rondas de fix (tope 3)" }),
+      ev("resumed_from_gate", { gate: "plan", status: "VERIFY_PENDING" }),
+    ];
+    const flow = deriveFlow(state({ status: "VERIFY_PENDING" }), events, PHASES, false);
+    expect(flow.byId.coder).toMatchObject({ status: "done", message: "código conservado" });
+    expect(flow.byId.verify.status).toBe("idle");
+    expect(flow.loops).toEqual([]);
+  });
+
   it("una fase con error queda roja con su motivo", () => {
     const events = [...coderWorking(), ev("phase_error", { phase: "implement", role: "coder", message: "429 sin cuota" })];
     const flow = deriveFlow(state(), events, PHASES, false);
@@ -287,5 +319,71 @@ describe("escáneres de seguridad", () => {
     expect(groups[0].items.map((e) => e.kind)).toEqual(["scan_start", "scan_end"]);
     render(<ActivityLog events={events} busy={false} />);
     expect(screen.getByText("escáneres de seguridad: bloquean el release")).toBeInTheDocument();
+  });
+});
+
+describe("fallos que no son del CR", () => {
+  it("la línea base va en su propio bloque y no se pinta como la verificación", () => {
+    const events = [
+      ...coderWorking().slice(0, 8),
+      ev("baseline_start", { role: "verify" }),
+      ev("verify_cmd_start", { phase: "verify", command: "npm test", baseline: true }),
+      ev("verify_cmd_end", { phase: "verify", command: "npm test", ok: false, returncode: null, baseline: true }),
+      ev("baseline_end", { role: "verify", ok: false, tests: 0, failed: 0 }),
+      ev("blocked", { phase: "implement", cause: "verify_environment", reason: "npm test: ejecutable no disponible" }),
+    ];
+    const flow = deriveFlow(state(), events, PHASES, false);
+    expect(flow.byId.verify.commands ?? []).toEqual([]);
+    expect(flow.byId.verify.status).toBe("failed");
+    expect(flow.byId.verify.message).toBe("entorno / config");
+    const groups = groupActivity(events);
+    const base = groups.find((g) => g.start?.phase === "baseline")!;
+    expect(base.items.map((e) => e.command)).toEqual(["npm test", "npm test"]);
+    expect(base.end?.kind).toBe("baseline_end");
+  });
+
+  it("un reintento por 429 dice por qué tarda la fase", () => {
+    const events = [...coderWorking(), ev("llm_retry", { phase: "implement", scope: "phase", n: 2, cap: 5, delay_s: 6 })];
+    const flow = deriveFlow(state(), events, PHASES, true);
+    expect(flow.byId.coder.status).toBe("running");
+    expect(flow.byId.coder.message).toBe("reintento 2/5 (fase)");
+    render(<ActivityLog events={events} busy />);
+    expect(screen.getByText(/reintento 2\/5 de la fase implement en 6s/)).toBeInTheDocument();
+  });
+
+  it("el Coder que no cierra la ronda se marca en su nodo, con el motivo", () => {
+    const problems = ["RF-01: el finding trata de js/app.js y ninguno cambio"];
+    const retry = ev("coder_retry", { phase: "implement", n: 1, cap: 2, problems });
+    let flow = deriveFlow(state(), [...coderWorking(), retry], PHASES, true);
+    expect(flow.byId.coder.message).toBe("no cerró la ronda: insiste 1/2");
+    const blocked = ev("blocked", { phase: "implement", cause: "coder_incomplete", reason: "el Coder no cerro la ronda" });
+    flow = deriveFlow(state(), [...coderWorking(), retry, blocked], PHASES, false);
+    expect(flow.byId.coder).toMatchObject({ status: "failed", message: "no cerró la ronda" });
+    expect(flow.byId.verify.status).not.toBe("failed");
+    render(<ActivityLog events={[retry, blocked]} busy={false} />);
+    expect(screen.getByText(/ninguno cambio/)).toBeInTheDocument();
+    expect(screen.getByText(/El Coder no cerró la ronda con un cierre válido/)).toBeInTheDocument();
+  });
+
+  it("la re-review sin veredicto del fix se marca en el nodo del Reviewer", () => {
+    const problems = ["falta el veredicto de los findings corregidos: llama finish_review con RF-01"];
+    const retry = ev("reviewer_retry", { phase: "review", n: 2, cap: 2, problems });
+    const blocked = ev("blocked", { phase: "review", cause: "reviewer_incomplete", reason: "el Reviewer no cerro la re-review" });
+    const flow = deriveFlow(state(), [...coderWorking(), retry, blocked], PHASES, false);
+    expect(flow.byId.reviewer).toMatchObject({ status: "failed", message: "no juzgó el fix" });
+    render(<ActivityLog events={[retry, blocked]} busy={false} />);
+    expect(screen.getByText(/El Reviewer no dio un veredicto válido/)).toBeInTheDocument();
+    expect(screen.getByText(/La re-review no juzgó los findings corregidos/)).toBeInTheDocument();
+  });
+
+  it("un bloqueo se muestra con su causa como evento suelto", () => {
+    render(
+      <ActivityLog
+        events={[ev("blocked", { phase: "intake", cause: "model_contract", reason: "intake: sin RECOMMENDATION" })]}
+        busy={false}
+      />,
+    );
+    expect(screen.getByText(/no es un fallo del CR/)).toBeInTheDocument();
+    expect(screen.getByText(/El modelo no respondió con el contrato esperado/)).toBeInTheDocument();
   });
 });

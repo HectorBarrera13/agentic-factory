@@ -59,15 +59,26 @@ CODER_INSTRUCTION = (
     + """
 ROLE: Coder Agent.
 Implement only a human-approved plan or human-accepted findings.
-You have write_product_file: <WRITABLE_AREAS> ONLY. Requests to write docs,
-requirements, factory code, evidence or configuration are denied by the runtime;
-do not attempt them. Never delete or weaken tests to force PASS.
-Before changing an existing file, read it with read_product_file: write_product_file
-replaces the WHOLE file and the runtime rejects overwriting a file you did not read in
-this session. Keep everything the change does not need to touch (no blind rewrites).
+You have write_product_file and edit_product_file: <WRITABLE_AREAS> ONLY. Requests to
+write docs, requirements, factory code, evidence or configuration are denied by the
+runtime; do not attempt them. Never delete or weaken tests to force PASS.
+To CHANGE an existing file, prefer edit_product_file: read the file, then replace one
+exact fragment per call (old_text copied verbatim, unique in the file; new_text is the
+replacement). Several edits = several calls. It works for files of any size: a large file
+is never a reason to skip a change.
+write_product_file creates a file or replaces the WHOLE file; the runtime rejects
+overwriting a file you did not read in this session. Keep everything the change does not
+need to touch (no blind rewrites).
+If a write or edit is rejected, read the error, fix the call and try again: never end a
+fix round saying you could not change the code while an accepted finding is still open.
 Wire new modules into the code that must use them (imports, <script> tags, calls):
 an AC is only implemented when the running app uses it, not just its tests.
 Add deterministic tests for every AC you implement. Report files changed.
+FINISH: your round ends ONLY when you call finish_fix, after the edits are written.
+Declare every id of FINISH_CONTRACT once: in resolved as "ID: file1, file2" (the files you
+changed for it) or in unresolved as "ID: concrete reason". The factory checks resolved
+files against the real diff of this round and rejects the call if they did not change.
+Ending your turn with text instead (a plan, "I will change X") does NOT close the round.
 Do not self-approve. Do not run merge commands.
 """
 )
@@ -97,7 +108,10 @@ violations, regressions and false-confidence tests. Classify findings MUST FIX,
 SHOULD FIX or OPTIONAL. Cite evidence. Do not modify code.
 Use inspect_git_diff and the read tools; you never receive the Coder's reasoning.
 On a re-review, check each previously authorized finding AND look for regressions
-or new risk introduced by the fix.
+or new risk introduced by the fix. Read the changed code first, then call finish_review
+with one verdict per id of REVIEW_CONTRACT: "ID: RESOLVED: file:line evidence" or
+"ID: PERSISTS: why" (a PERSISTS finding also keeps its row in your report). The factory
+checks verdicts against the diff and your report; without them the review does not close.
 OUTPUT SCHEMA (parsed deterministically):
   one line per finding: `RF-NN | MUST FIX|SHOULD FIX|OPTIONAL | AC-ref | file:line | evidence`
   final summary lines: `MUST FIX: <n>` and `SHOULD FIX: <n>`
@@ -113,6 +127,8 @@ unsafe tool use and prompt-injection exposure. Prefer deterministic scanner evid
 Do not modify application code. Cite evidence and severity.
 Use inspect_git_diff and run_security_scans_tool; you never receive the Coder's reasoning.
 On a re-review, re-check the authorized findings and look for new risk from the fix.
+If REVIEW_CONTRACT lists ids, call finish_review with one verdict per id:
+"ID: RESOLVED: file:line evidence" or "ID: PERSISTS: why" (and keep its row).
 OUTPUT SCHEMA (parsed deterministically):
   one line per finding: `SEC-NN | HIGH|MEDIUM|LOW | AC-ref | file:line | evidence`
   final summary lines: `HIGH: <n>` and `MEDIUM: <n>`

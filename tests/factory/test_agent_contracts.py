@@ -24,7 +24,8 @@ AGENT_OBJECTS = {
     "security": agents.security_agent,
     "evidence": agents.evidence_agent,
 }
-WRITE_TOOLS = {"write_product_file", "write_test_file", "write_run_evidence"}
+WRITE_TOOLS = {"write_product_file", "edit_product_file", "write_test_file",
+               "write_run_evidence"}
 
 
 def _tool_names(agent) -> set[str]:

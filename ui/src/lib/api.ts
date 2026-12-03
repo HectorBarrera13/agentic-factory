@@ -355,7 +355,11 @@ export interface RunState {
   awaiting_gate?: string;
   stop_reason?: string;
   human_gates: Record<string, string>;
-  verification?: { status: string; tests: number; failed: number; lint: string };
+  /** cause: por que fallo (environment / preexisting = no es del CR; change = del cambio) */
+  verification?: { status: string; tests: number; failed: number; lint: string; cause?: string };
+  /** Detenido SIN escalar: un fallo que no es del CR (modelo, entorno, fallos previos).
+   *  Avanzar repite la fase; no gasta aclaraciones, rondas de fix ni intentos. */
+  blocked?: { cause: BlockCause; phase: string; reason: string; at: string };
   review?: { status: string; must_fix: number; should_fix: number };
   security?: { status: string; high: number; medium: number };
   iterations?: number;
@@ -371,6 +375,7 @@ export interface RunState {
   attempt?: number;
   previous_attempts?: PreviousAttempt[];
   retry?: { by: string; role: string; reason: string; at: string; forced: boolean; cr_changed: boolean };
+  resumes?: ResumeEntry[];
   /** Respuestas del PO a pedidos de aclaracion (acumuladas, con tope por intento). */
   po_clarifications?: { n: number; gate: string; reason: string; by: string; at: string }[];
   [key: string]: unknown;
@@ -452,6 +457,8 @@ export interface ActivityEvent {
   by?: string;
   fix?: "verify" | "review";
   n?: number;
+  /** coder_retry: por qué la ronda no cerró (finish_fix contra el diff) */
+  problems?: string[];
   cap?: number;
   ok?: boolean;
   tests?: number;
@@ -462,11 +469,62 @@ export interface ActivityEvent {
   status?: string;
   error?: string;
   recommendation?: string;
-  findings?: number;
+  /** fix_round: ids enviados al Coder; findings_resolved: ids cerrados por la re-review */
+  findings?: number | string[];
   /** scan_end: los escaneres bloquean el release / cuales no corrieron */
   blocked?: boolean;
   degraded?: string[];
+  /** blocked: causa del bloqueo; llm_retry: "phase" | "request" */
+  cause?: BlockCause;
+  scope?: "phase" | "request";
+  delay_s?: number;
+  /** verify_cmd_*: comando de la linea base (antes del Coder), no de la verificacion */
+  kept_code?: boolean;
+  baseline?: boolean;
+  restored?: string[];
 }
+
+export interface DamagedFile {
+  path: string;
+  why: string;
+  added: boolean;
+}
+
+export interface ResumePoint {
+  gate: string;
+  reason: string;
+  /** archivos que la rama dejó como relleno o casi vacíos (se restauran del commit base) */
+  damaged?: DamagedFile[];
+}
+
+export interface ResumeEntry {
+  n: number;
+  from_gate: string;
+  stop_reason: string;
+  by: string;
+  reason: string;
+  at: string;
+  reset_code: boolean;
+  saved_branch?: string | null;
+  restored?: string[];
+}
+
+export type BlockCause =
+  | "model_contract"
+  | "verify_environment"
+  | "verify_preexisting"
+  | "coder_incomplete"
+  | "coder_unresolved"
+  | "reviewer_incomplete";
+
+export const BLOCK_COPY: Record<BlockCause, string> = {
+  model_contract: "El modelo no respondió con el contrato esperado",
+  verify_environment: "Verificación bloqueada por el entorno o la configuración",
+  verify_preexisting: "Lo que falla ya fallaba antes del cambio",
+  coder_incomplete: "El Coder no cerró la ronda con un cierre válido",
+  coder_unresolved: "El Coder declaró findings que no pudo resolver",
+  reviewer_incomplete: "La re-review no juzgó los findings corregidos",
+};
 
 /** Fase abierta en este momento (solo mientras el run avanza). */
 export interface LiveWork {
@@ -485,6 +543,8 @@ export interface RunDetail {
   busy: boolean;
   live?: LiveWork | null;
   outcome: Outcome | null;
+  /** Escalado por rondas agotadas tras el plan: se reanuda en el mismo intento. */
+  resume?: ResumePoint | null;
   artifacts: Artifact[];
   gate: {
     name: string;
@@ -495,7 +555,8 @@ export interface RunDetail {
     /** Decision ya registrada; el motor la aplica en el siguiente "Avanzar". */
     recorded: { decision: string; reason: string; recorded_by: string; recorded_at: string } | null;
   } | null;
-  findings: { items: Finding[]; pending: string[] };
+  /** resolved_by_review: cerrados por la re-review (veredicto verificado): no se clasifican */
+  findings: { items: Finding[]; pending: string[]; resolved_by_review?: string[] };
   /** Decision de release del intento actual: su motivo explica el READY / NOT READY. */
   release?: ReleaseDecision | null;
   worktree: string | null;
@@ -617,6 +678,8 @@ export const api = {
   pause: (id: string) => request<Outcome>("POST", `/api/runs/${enc(id)}/pause`),
   activity: (id: string, after = 0) =>
     request<{ items: ActivityEvent[]; last: number }>("GET", `/api/runs/${enc(id)}/activity?after=${after}`),
+  resume: (id: string, body: { reason: string; profile_id: string; role: string; reset_code: boolean }) =>
+    request<RunState>("POST", `/api/runs/${enc(id)}/resume`, body),
   retry: (id: string, body: { body: string; reason: string; profile_id: string; role: string; force?: boolean }) =>
     request<RunState>("POST", `/api/runs/${enc(id)}/retry`, body),
   decideGate: (id: string, gate: string, body: Json) =>
