@@ -148,7 +148,12 @@ def _findings(project: Project, run: Path, state: dict) -> dict:
     # en esa ronda (las rondas con fix archivan su archivo, asi que el que queda es el ultimo).
     review_open = state.get("awaiting_gate") == "review"
     review_closed = (state.get("human_gates") or {}).get("review", "PENDING") != "PENDING"
-    if path.is_file() and (review_open or review_closed):
+    if review_open:
+        # solo lo clasificado en ESTA apertura del gate: lo mismo que acepta el motor
+        with use_project(project):
+            data = ORCH.findings_decisions(run, state)
+        decided = {d["finding_id"]: d for d in data.get("decisions", [])}
+    elif path.is_file() and review_closed:
         data = json.loads(path.read_text(encoding="utf-8"))
         decided = {d["finding_id"]: d for d in data.get("decisions", [])}
     return {
@@ -167,6 +172,8 @@ def _findings(project: Project, run: Path, state: dict) -> dict:
             for fid in ids
         ],
         "pending": [fid for fid in ids if fid not in decided],
+        # cerrados por la re-review (veredicto verificado): no se clasifican
+        "resolved_by_review": sorted(services.resolved_by_review(run)),
     }
 
 
@@ -198,11 +205,15 @@ def detail(project: Project, manager: RunManager, change_id: str) -> dict:
         if decision:
             recorded = {k: decision.get(k) for k in ("decision", "reason", "recorded_by",
                                                        "recorded_at")}
+    with use_project(project):  # mira la rama del run en el repo de ESTE proyecto
+        resume = ORCH.resume_point(state)
     return {
         "change_id": cid,
         "state": state,
         "busy": manager.busy(project, cid),
         "outcome": manager.outcome(project, cid),
+        # escalado por rondas agotadas tras el plan: se reanuda sin intento nuevo
+        "resume": resume,
         "artifacts": _artifacts(run),
         "gate": {
             "name": gate,

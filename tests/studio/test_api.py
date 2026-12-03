@@ -316,6 +316,31 @@ def test_retry_signs_as_po_and_reports_the_attempt_cap(client, project_dir):
     assert client.post("/api/runs/CR-001/retry", json={**body, "force": True}).status_code == 200
 
 
+def test_resume_from_the_plan_gate_after_exhausted_rounds(client, project_dir):
+    import json
+
+    pid = _profile(client)
+    tl = _profile(client, name="Leo", roles=["Tech Lead"])
+    client.post("/api/runs", json={"change_id": "CR-001"})
+    assert client.get("/api/runs/CR-001").json()["resume"] is None
+    path = project_dir / ".factory" / "runs" / "CR-001" / "factory-state.json"
+    st = json.loads(path.read_text(encoding="utf-8"))
+    st.update(status="ESCALATED", stop_reason="verification FAIL tras 3 rondas de fix (tope 3)",
+              human_gates={**st["human_gates"], "requirements": "APPROVED", "plan": "APPROVED"},
+              verify_rounds=3, iterations=3)
+    path.write_text(json.dumps(st), encoding="utf-8")
+    assert client.get("/api/runs/CR-001").json()["resume"]["gate"] == "plan"
+    body = {"reason": "el Coder rompio archivos", "profile_id": pid, "role": "Product Owner",
+            "reset_code": False}
+    r = client.post("/api/runs/CR-001/resume", json={**body, "profile_id": tl, "role": "Tech Lead"})
+    assert r.status_code == 200, r.text
+    st = r.json()
+    assert st["status"] == "VERIFY_PENDING" and st["resumes"][0]["by"] == "Leo (Tech Lead)"
+    assert client.get("/api/runs/CR-001").json()["resume"] is None
+    r = client.post("/api/runs/CR-001/resume", json=body)  # ya no esta escalado
+    assert r.status_code == 400 and "Reintentar" in r.json()["error"]
+
+
 def test_activity_endpoint_pages_and_snapshot_follows_it(client, project_dir):
     from factory_app import activity
 

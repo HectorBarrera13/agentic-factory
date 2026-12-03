@@ -8,7 +8,7 @@ import re
 import pytest
 
 from factory_app import orchestrator as ORCH
-from factory_app.orchestrator import ADKExecutor, AwaitingHuman, FakeExecutor
+from factory_app.orchestrator import ADKExecutor, AwaitingHuman, Blocked, FakeExecutor
 from tests.factory.test_orchestrator import (
     approve,
     decide,
@@ -46,23 +46,81 @@ class Answers(FakeExecutor):
         return super().run_agent(phase, context)
 
 
-@pytest.mark.parametrize("reco", ["MISSING", "EMPTY"])
-def test_intake_without_valid_recommendation_escalates(sandbox, reco):  # noqa: F811
+class AlwaysBroken(FakeExecutor):
+    """El modelo nunca cumple el contrato en `phase` (las demas fases van bien)."""
+
+    def __init__(self, phase, reco="MISSING"):
+        super().__init__()
+        self.phase, self.reco, self.contexts = phase, reco, []
+
+    def run_agent(self, phase, context):
+        if phase == self.phase:
+            self.contexts.append(context)
+            return {"report": "# x\n", "recommendation": self.reco}
+        return super().run_agent(phase, context)
+
+
+def _events(run, kind):
+    import json
+
+    path = run / "activity.jsonl"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    return [e for e in map(json.loads, lines) if e["kind"] == kind]
+
+
+@pytest.mark.parametrize("reco", ["MISSING", "EMPTY", "NO_CONTENT"])
+def test_an_invalid_intake_answer_is_retried_without_charging_the_po(sandbox, reco):  # noqa: F811
+    run = sandbox()
+    with pytest.raises(AwaitingHuman) as exc:
+        ORCH.advance("CR-T", Answers(intake=reco))  # 1a respuesta rota, la 2a valida
+    assert exc.value.gate == "requirements"
+    st = state(run)
+    assert st["status"] == "REQUIREMENTS_GATE"  # gate normal de requisitos, no un escalado
+    assert not st.get("po_clarifications") and not st.get("stop_reason")
+    assert [e["n"] for e in _events(run, "answer_retry")] == [1]
+
+
+def test_a_persistently_invalid_intake_blocks_without_gate_nor_clarification(sandbox):  # noqa: F811
+    run = sandbox()
+    ex = AlwaysBroken("intake")
+    with pytest.raises(Blocked):
+        ORCH.advance("CR-T", ex)
+    st = state(run)
+    assert st["status"] == "INTAKE_PENDING"  # reanudable en su fase; nunca PROCEED
+    assert st["blocked"]["cause"] == "model_contract" and st["blocked"]["phase"] == "intake"
+    assert not st.get("awaiting_gate") and not st.get("po_clarifications")
+    assert len(ex.contexts) == ORCH.CONTRACT_RETRIES + 1
+    assert "contract_reminder" not in ex.contexts[0]
+    assert all("RECOMMENDATION: PROCEED" in c["contract_reminder"] for c in ex.contexts[1:])
+    assert not (run / "03-implementation-plan.md").exists()
+    # Avanzar repite la fase; con un modelo que responde bien sigue el flujo normal
+    with pytest.raises(AwaitingHuman) as exc:
+        ORCH.advance("CR-T", FakeExecutor())
+    assert exc.value.gate == "requirements"
+    assert "blocked" not in state(run)
+
+
+def test_a_persistently_invalid_plan_blocks_before_the_plan_gate(sandbox):  # noqa: F811
+    run = sandbox()
+    drive(run, FakeExecutor(), stop_at="plan")  # requisitos aprobados, plan listo
+    (run / "factory-state.json").write_text(
+        (run / "factory-state.json").read_text(encoding="utf-8").replace(
+            '"planned": true', '"planned": false'), encoding="utf-8")
+    with pytest.raises(Blocked):
+        ORCH.advance("CR-T", AlwaysBroken("plan", "NO_CONTENT"))
+    st = state(run)
+    assert st["status"] == "PLAN_PENDING" and st["blocked"]["cause"] == "model_contract"
+    assert not st.get("po_clarifications") and st["human_gates"]["plan"] == "PENDING"
+    assert not (run / "05-coder-report.md").exists()
+
+
+def test_a_real_clarification_request_is_not_retried(sandbox):  # noqa: F811
     run = sandbox()
     with pytest.raises(AwaitingHuman):
-        ORCH.advance("CR-T", Answers(intake=reco))
+        ORCH.advance("CR-T", Answers(intake="HUMAN_CLARIFICATION_REQUIRED"))
     st = state(run)
-    assert st["status"] == "ESCALATED" and "sin RECOMMENDATION valida" in st["stop_reason"]
-    assert st["stop_reason"].startswith("intake:")  # reanudable con decision del PO
-    assert not (run / "03-implementation-plan.md").exists()
-
-
-def test_planner_without_valid_recommendation_escalates(sandbox):  # noqa: F811
-    run = sandbox()
-    drive(run, Answers(plan="MISSING"), stop_at="plan")
-    st = state(run)
-    assert st["status"] == "ESCALATED" and st["stop_reason"].startswith("planner:")
-    assert not (run / "05-coder-report.md").exists()
+    assert st["status"] == "ESCALATED" and st["awaiting_gate"] == "requirements"
+    assert not _events(run, "answer_retry")
 
 
 # ---------------------------------------------------------------- reportes sin contenido
@@ -93,24 +151,6 @@ def test_the_report_is_rebuilt_from_the_whole_phase_when_the_final_message_is_ba
     full = PLAN + "\nRECOMMENDATION: PROCEED"
     assert ORCH.assemble_report(full, ["leyendo...", full]) == full  # el final ya basta
     assert ORCH.assemble_report(final, [final]) == final  # no hay nada mas que recuperar
-
-
-@pytest.mark.parametrize(("phase", "prefix", "gate"), [("intake", "intake:", "requirements"),
-                                                        ("plan", "planner:", "plan")])
-def test_an_empty_report_escalates_and_a_clarification_regenerates_it(sandbox, phase, prefix, gate):  # noqa: F811
-    run = sandbox()
-    drive(run, Answers(**{phase: "NO_CONTENT"}), stop_at=gate)
-    st = state(run)
-    assert st["status"] == "ESCALATED" and st["stop_reason"].startswith(prefix)
-    assert "solo la linea RECOMMENDATION" in st["stop_reason"]
-    # el humano aclara: el artefacto se regenera y vuelve a su gate sin gastar un intento
-    approve(run, gate, "MODIFIED")
-    with pytest.raises(AwaitingHuman) as exc:
-        ORCH.advance("CR-T", FakeExecutor())
-    assert exc.value.gate == gate
-    st = state(run)
-    assert st.get("attempt", 1) == 1 and len(st["po_clarifications"]) == 1
-
 
 
 def test_intake_and_planner_prompts_demand_the_recommendation_line():
@@ -165,6 +205,30 @@ def test_successful_retries_are_recorded_in_state(sandbox, monkeypatch):  # noqa
     assert ADKExecutor(backoff_base=0)._call_with_backoff(flaky, "intake", "CR-T") == "ok"
     st = state(run)
     assert st["llm_retries"] == 2 and "EXHAUSTED" not in st["last_llm_note"]
+
+
+def test_phase_retries_are_visible_in_the_activity(sandbox, monkeypatch):  # noqa: F811
+    """Sin esto la fase parecia colgada mientras el backoff esperaba."""
+    import time
+
+    from factory_app import activity
+
+    run = sandbox()
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    calls = {"n": 0}
+
+    def flaky():
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise RuntimeError("503 UNAVAILABLE")
+        return "ok"
+
+    with activity.track(run):
+        ADKExecutor(backoff_base=0)._call_with_backoff(flaky, "intake", "CR-T")
+    retries = _events(run, "llm_retry")
+    assert [(e["phase"], e["scope"], e["n"]) for e in retries] == [
+        ("intake", "phase", 1), ("intake", "phase", 2)]
+    assert "503" in retries[0]["error"]
 
 
 def test_exhausted_retries_degrade_the_stored_probe(sandbox, monkeypatch):  # noqa: F811

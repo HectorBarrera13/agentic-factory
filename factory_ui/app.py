@@ -163,6 +163,13 @@ class RetryBody(BaseModel):
     force: bool = False
 
 
+class ResumeBody(BaseModel):
+    reason: str
+    profile_id: str
+    role: str
+    reset_code: bool = False
+
+
 class FindingVerdict(BaseModel):
     decision: str
     reason: str = ""
@@ -624,6 +631,14 @@ def create_app(
             raise FactoryError("el run esta avanzando; espera a que se detenga")
         signed = _signature(session, body.profile_id, body.role)
         return services.retry_run(p, change_id, body.body, body.reason, signed, body.force)
+
+    @app.post("/api/runs/{change_id}/resume")
+    def resume_run(change_id: str, body: ResumeBody):
+        p = session.require()
+        if session.runs.busy(p, change_id):
+            raise FactoryError("el run esta avanzando; espera a que se detenga")
+        signed = _signature(session, body.profile_id, body.role)
+        return services.resume_run(p, change_id, body.reason, signed, body.reset_code)
 
     @app.post("/api/runs/{change_id}/gates/{gate}")
     def decide_gate(change_id: str, gate: str, body: GateBody):

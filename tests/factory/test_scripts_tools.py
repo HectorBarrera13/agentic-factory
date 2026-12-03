@@ -50,6 +50,8 @@ def review_run():
     run.mkdir(parents=True)
     (run / "factory-state.json").write_text(
         json.dumps({"status": "REVIEW_PENDING", "awaiting_gate": "review",
+                    # como un run real: el gate se abrio antes de clasificar
+                    "gate_opened_at": "2026-01-01T00:00:00+00:00",
                     "human_gates": {"review": "PENDING"}})
     )
     (run / "08-review-report.md").write_text("RF-01 | MUST FIX | a\nRF-02 | SHOULD FIX | b\n")

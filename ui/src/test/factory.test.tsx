@@ -146,6 +146,12 @@ describe("FindingsTable", () => {
     expect(onSave).toHaveBeenCalledWith({ "HR-01": "RESOLVED" });
   });
 
+  it("un finding cerrado por la re-review no se ofrece para clasificar", () => {
+    render(<FindingsTable items={[]} pending={[]} resolved={["RF-01"]} verdicts={VERDICTS} roles={["reviewer"]} signer={signer("reviewer")} editable={false} onSave={vi.fn()} />);
+    expect(screen.getByText(/Sin findings abiertos\. Resueltos por la re-review .*: RF-01/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Clasificar RF-01")).not.toBeInTheDocument();
+  });
+
   it("sin el rol de findings no permite clasificar", () => {
     render(<FindingsTable items={items} pending={["RF-01"]} verdicts={VERDICTS} roles={["human reviewer"]} signer={signer("tech lead")} editable onSave={vi.fn()} />);
     expect(screen.getByText(/tu rol no puede clasificar/i)).toBeInTheDocument();

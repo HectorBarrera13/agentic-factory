@@ -71,4 +71,11 @@ class RequestRetry:
                 delay = wait_seconds(attempt, hint)
                 print(f"  [llm] peticion: transitorio ({type(exc).__name__}), "
                       f"reintento {attempt}/{REQUEST_RETRIES} en {delay:.1f}s", flush=True)
+                from . import activity
+
+                # visible en Studio: una espera de hasta 60s por reintento parecia un cuelgue
+                activity.emit(
+                    "llm_retry", scope="request", n=attempt, cap=REQUEST_RETRIES,
+                    delay_s=round(delay, 1), error=f"{type(exc).__name__}: {exc}"[:200],
+                )
                 await asyncio.sleep(delay)  # la pausa cancela la tarea: corta la espera

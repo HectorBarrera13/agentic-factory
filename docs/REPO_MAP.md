@@ -19,6 +19,9 @@
 | `factory_app/prompts.py` | Agent prompts |
 | `factory_app/contracts.py` | Structured agent contracts (role/allow/deny/output/stop/escalation) |
 | `factory_app/orchestrator.py` | Gates, state machine, evidence, traceability |
+| `factory_app/verify_triage.py` | Verification triage: environment/config and pre-existing failures block the run (resumable) instead of spending Coder fix rounds |
+| `factory_app/finish_contract.py` | Deterministic Coder round close: `finish_fix` declares each round id resolved (with files) or unresolved (with reason); the engine checks it against the round diff and blocks (`coder_incomplete` / `coder_unresolved`) instead of advancing |
+| `factory_app/review_contract.py` | Verifiable re-review: `finish_review` gives one verdict (RESOLVED with file evidence / PERSISTS) per finding the fix round corrected; the engine checks it against the run diff and the report and blocks (`reviewer_incomplete`) instead of opening the gate |
 | `factory_app/activity.py` | Live activity stream per run (`runs/<CR>/activity.jsonl`: who works on what) |
 | `scripts/_roles.py` | Human role required per gate |
 | `scripts/retry_run.py` | New attempt of an ESCALATED / NOT READY run (edited CR, PO signature) |

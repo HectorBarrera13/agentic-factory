@@ -495,6 +495,29 @@ def retry_run(
     return new
 
 
+def resume_run(
+    project: Project, change_id: str, reason: str, recorded_by: str, reset_code: bool = False
+) -> dict:
+    """Reanudar desde el gate: un run ESCALATED por rondas agotadas despues del plan vuelve
+    a la implementacion en el MISMO intento (requisitos y plan siguen firmados). Firma quien
+    puede firmar el gate del plan. Ver `orchestrator.resume_from_gate`."""
+    from .context import use_project
+    from .orchestrator import Blocked, resume_from_gate
+
+    cid, reason = _cid(change_id), reason.strip()
+    read_state(project, cid)
+    if not reason:
+        raise FactoryError("Reanudar requiere un motivo")
+    if not recorded_by.strip() or "TODO" in recorded_by:
+        raise FactoryError('Identifique al humano: "Nombre (Rol)"')
+    role = validate_role("plan", recorded_by, project.config.gates.roles)
+    try:
+        with use_project(project):
+            return resume_from_gate(cid, reason, recorded_by, role, reset_code)
+    except Blocked as exc:
+        raise FactoryError(str(exc)) from exc
+
+
 def complete_run(project: Project, change_id: str, recorded_by: str, busy: bool = False) -> dict:
     """Completar: trae el trabajo de un run READY a la rama de la que partio (merge --no-ff),
     quita su worktree y su rama. Firma un rol del gate release. Deja el run en COMPLETED
@@ -570,14 +593,26 @@ def list_runs(project: Project) -> list[dict]:
     return out
 
 
+def resolved_by_review(run: Path) -> set[str]:
+    """Findings que la re-review de esta ronda cerro: veredicto RESOLVED comprobado contra el
+    diff y ningun reporte de la ronda los sigue listando abiertos (lo fija el motor)."""
+    try:
+        state = json.loads((run / "factory-state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return set(state.get("resolved_by_review") or [])
+
+
 def report_finding_ids(run: Path) -> set[str]:
-    """IDs de finding presentes en los reportes de la ronda actual."""
+    """IDs de finding ABIERTOS en los reportes de la ronda actual: los que hay que clasificar.
+    Un finding cerrado por la re-review sigue mencionado en el veredicto, pero no se vuelve a
+    clasificar ni puede volver al Coder."""
     text = "\n".join(
         (run / name).read_text(encoding="utf-8")
         for name in FINDING_REPORTS
         if (run / name).is_file()
     )
-    return set(REPORT_ID_RE.findall(text))
+    return set(REPORT_ID_RE.findall(text)) - resolved_by_review(run)
 
 
 def previously_fixed(run: Path) -> set[str]:
@@ -605,11 +640,15 @@ def previously_fixed(run: Path) -> set[str]:
     return ids
 
 
-def _decided_ids(run: Path) -> set[str]:
-    path = run / "human-findings-decisions.json"
-    if not path.is_file():
-        return set()
-    data = json.loads(path.read_text(encoding="utf-8"))
+def _decided_ids(project: Project, run: Path, state: dict) -> set[str]:
+    """Findings clasificados CON EL GATE ABIERTO: el mismo criterio con el que el motor
+    consume la decision. CR-10: aqui contaba una clasificacion vieja (de antes de reabrir el
+    gate) que el motor descartaba, y un finding bloqueante paso sin fix."""
+    from .context import use_project
+    from .orchestrator import findings_decisions
+
+    with use_project(project):
+        data = findings_decisions(run, state)
     return {d["finding_id"] for d in data.get("decisions", [])}
 
 
@@ -637,7 +676,7 @@ def approve_gate(
             "avance el run primero."
         )
     if gate == "review" and decision in {"APPROVED", "MODIFIED"}:
-        missing = sorted(report_finding_ids(run) - _decided_ids(run))
+        missing = sorted(report_finding_ids(run) - _decided_ids(project, run, state))
         if missing:
             raise FactoryError(
                 f"Findings sin clasificar en {cid}: {', '.join(missing)}. "
@@ -747,6 +786,13 @@ def decide_findings(
         )
     run = project.run_dir(cid)
     known = report_finding_ids(run)
+    closed = sorted({d["finding_id"] for d in decisions} & resolved_by_review(run))
+    if closed:
+        raise FactoryError(
+            f"{', '.join(closed)}: la re-review ya los cerro (veredicto RESOLVED comprobado "
+            "contra el diff); no se clasifican ni vuelven al Coder. Si no estas de acuerdo, "
+            "añade un finding propio (HR-) con lo que sigue mal."
+        )
     unknown = [d["finding_id"] for d in decisions if known and d["finding_id"] not in known]
     if unknown:
         raise FactoryError(f"findings no presentes en los reportes del run: {unknown}")
@@ -773,9 +819,15 @@ def decide_findings(
     now = _now()
     path = run / "human-findings-decisions.json"
     merged: dict[str, dict] = {}
-    if path.is_file():  # misma ronda: se acumula (las rondas previas ya fueron archivadas)
-        for d in json.loads(path.read_text(encoding="utf-8")).get("decisions", []):
-            merged[d["finding_id"]] = d
+    # misma apertura del gate: se acumula. Lo clasificado ANTES de reabrirlo no se arrastra
+    # (si no, al guardar con fecha nueva lo viejo volveria a valer sin que nadie lo revise)
+    from .context import use_project
+    from .orchestrator import findings_decisions
+
+    with use_project(project):
+        current = findings_decisions(run, state)
+    for d in current.get("decisions", []):
+        merged[d["finding_id"]] = d
     for d in [*decisions, *added_decisions]:
         merged[d["finding_id"]] = {**d, "recorded_by": recorded_by, "role": role,
                                    "recorded_at": now}

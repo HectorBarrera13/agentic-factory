@@ -209,7 +209,7 @@ export function deriveFlow(state: RunState, events: ActivityEvent[], phases: Pha
         n.status = e.ok === false ? "failed" : "done";
         n.duration_ms = e.duration_ms;
         n.since = undefined;
-        if (e.ok === false) n.message = `${e.failed ?? 0} fallido(s) de ${e.tests ?? 0}`;
+        n.message = e.ok === false ? `${e.failed ?? 0} fallido(s) de ${e.tests ?? 0}` : undefined;
         if (n.tool) n.tool = { ...n.tool, running: false };
         if (e.phase === "fix") for (const l of Object.values(loops)) l.active = false;
       } else {
@@ -222,7 +222,8 @@ export function deriveFlow(state: RunState, events: ActivityEvent[], phases: Pha
       const def = nodeForPhase(e.phase);
       if (!def) continue;
       byId[def.id].tool = { name: e.tool ?? "", target: e.target, running: e.kind === "tool_start", ok: e.ok };
-    } else if (e.kind === "verify_cmd_start" || e.kind === "verify_cmd_end") {
+      if (byId[def.id].status === "running") byId[def.id].message = undefined; // volvio a trabajar
+    } else if ((e.kind === "verify_cmd_start" || e.kind === "verify_cmd_end") && !e.baseline) {
       const v = byId.verify;
       v.commands = v.commands ?? [];
       const existing = v.commands.find((c) => c.command === e.command);
@@ -267,12 +268,57 @@ export function deriveFlow(state: RunState, events: ActivityEvent[], phases: Pha
     } else if (e.kind === "fix_round" && e.fix) {
       loops[e.fix] = { fix: e.fix, n: e.n ?? 1, cap: e.cap, active: true };
       lastFix = e.fix;
+    } else if (
+      e.kind === "llm_retry" ||
+      e.kind === "answer_retry" ||
+      e.kind === "coder_retry" ||
+      e.kind === "reviewer_retry"
+    ) {
+      // reintento: el nodo sigue trabajando, pero dice por que tarda
+      const def = nodeForPhase(e.phase) ?? (lastTouched ? byId[lastTouched] : undefined);
+      if (def)
+        byId[def.id].message =
+          e.kind === "answer_retry"
+            ? `respuesta inválida: repite ${e.n}/${e.cap}`
+            : e.kind === "coder_retry"
+              ? `no cerró la ronda: insiste ${e.n}/${e.cap}`
+              : e.kind === "reviewer_retry"
+                ? `sin veredicto del fix: insiste ${e.n}/${e.cap}`
+              : `reintento ${e.n}/${e.cap} (${e.scope === "request" ? "petición" : "fase"})`;
+    } else if (e.kind === "blocked") {
+      // la linea base bloquea "implement" antes del Coder (nodo verificacion); el cierre del
+      // Coder (coder_*) bloquea su propio nodo
+      const coder = e.cause === "coder_incomplete" || e.cause === "coder_unresolved";
+      const def = nodeForPhase(e.phase === "implement" && !coder ? "verify" : e.phase);
+      if (def) {
+        byId[def.id].status = "failed";
+        byId[def.id].message = BLOCKED_NODE_COPY[e.cause ?? ""] ?? "fallaba antes del cambio";
+        lastTouched = def.id;
+      }
     } else if (e.kind === "escalated") {
       const target = lastTouched ? byId[lastTouched] : null;
       if (target && !(state.status === "ESCALATED" && state.awaiting_gate)) {
         target.status = "failed";
         target.message = e.reason;
       }
+    } else if (e.kind === "resumed_from_gate" && e.gate) {
+      // reanudado en el mismo intento: lo posterior al gate empieza de cero (rondas incluidas)
+      const gate = byId[GATE_NODE[e.gate]];
+      if (!gate) continue;
+      // con el codigo conservado (vuelve a VERIFICAR) lo del Coder sigue valiendo: no se repite
+      const kept = e.kept_code ?? e.status === "VERIFY_PENDING";
+      for (const n of nodes) {
+        if (n.col <= gate.col) continue;
+        if (kept && n.step === "implement" && n.status === "done") {
+          Object.assign(n, { message: "código conservado", tool: undefined });
+          continue;
+        }
+        Object.assign(n, { status: "idle", runs: 0, message: undefined, tool: undefined, since: undefined, duration_ms: undefined, decision: undefined, by: undefined });
+        if (n.id === "verify") n.commands = [];
+      }
+      for (const k of Object.keys(loops)) delete loops[k];
+      lastFix = null;
+      lastTouched = gate.id;
     } else if (e.kind === "done") {
       byId.end.status = isSuccess(String(e.status)) ? "done" : "failed";
     }
@@ -310,11 +356,23 @@ const STATUS_STEP: Record<string, string> = {
 };
 
 // ---------------------------------------------------------------- textos
+const BLOCKED_NODE_COPY: Record<string, string> = {
+  model_contract: "respuesta inválida del modelo",
+  verify_environment: "entorno / config",
+  verify_preexisting: "fallaba antes del cambio",
+  coder_incomplete: "no cerró la ronda",
+  coder_unresolved: "no pudo resolver",
+  reviewer_incomplete: "no juzgó el fix",
+};
+
 const TOOL_VERB: Record<string, string> = {
   read_repo_file: "leyendo",
   list_repo_files: "listando",
   search_repo: "buscando",
   write_product_file: "escribiendo",
+  edit_product_file: "editando",
+  finish_fix: "cerrando la ronda",
+  finish_review: "dando el veredicto",
   write_test_file: "escribiendo test",
   inspect_git_diff: "revisando el diff",
   run_security_scans_tool: "corriendo escáneres",

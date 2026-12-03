@@ -17,7 +17,15 @@ from google.adk.models.llm_response import LlmResponse  # noqa: E402
 from google.adk.runners import InMemoryRunner  # noqa: E402
 from google.genai import types  # noqa: E402
 
-from factory_app import agents, audit, loop_guard, tools, workflows  # noqa: E402
+from factory_app import (  # noqa: E402
+    agents,
+    audit,
+    finish_contract,
+    loop_guard,
+    review_contract,
+    tools,
+    workflows,
+)
 from factory_app.context import project  # noqa: E402
 from factory_app.orchestrator import ADKExecutor, final_text  # noqa: E402
 from tests.factory.conftest import activate_project  # noqa: E402
@@ -149,7 +157,9 @@ def test_agents_use_low_temperature_and_no_internal_retries():
     "fn",
     [
         tools.list_repo_files, tools.read_repo_file, tools.run_baseline_verification,
-        tools.write_run_evidence, tools.write_product_file, tools.write_test_file,
+        tools.write_run_evidence, tools.write_product_file, tools.edit_product_file,
+        finish_contract.finish_fix, review_contract.finish_review,
+        tools.write_test_file,
         tools.inspect_git_diff, tools.run_security_scans_tool,
     ],
 )

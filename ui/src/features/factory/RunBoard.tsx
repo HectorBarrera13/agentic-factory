@@ -35,7 +35,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui";
-import { api, errorMessage, stopReason, type ModelInUse, type RunDetail } from "@/lib/api";
+import { api, BLOCK_COPY, errorMessage, stopReason, type ModelInUse, type RunDetail } from "@/lib/api";
 import { useApp, useLoad } from "@/lib/app-state";
 import { deriveFlow, useActivity } from "@/lib/activity";
 import { statusLabel, statusTone, TERMINAL } from "@/lib/phases";
@@ -48,6 +48,7 @@ import { GateCard } from "./GateCard";
 import { ActivityLog } from "./ActivityLog";
 import { FlowDiagram } from "./FlowDiagram";
 import { NowStrip } from "./NowStrip";
+import { ResumeDialog } from "./ResumeDialog";
 import { RetryDialog } from "./RetryDialog";
 import { CompleteDialog } from "./CompleteDialog";
 
@@ -116,6 +117,7 @@ export function RunBoard({
   const [artifact, setArtifact] = React.useState<string | null>(null);
   const [starting, setStarting] = React.useState(false);
   const [retrying, setRetrying] = React.useState(false);
+  const [resuming, setResuming] = React.useState(false);
   const [completing, setCompleting] = React.useState(false);
   const events = useActivity(changeId, tick, run.data?.state.attempt ?? 1);
 
@@ -214,6 +216,11 @@ export function RunBoard({
           {st.status === "READY FOR HUMAN MERGE" && !d.busy && st.base_commit ? (
             <Button size="sm" onClick={() => setCompleting(true)} title="Trae el trabajo a tu rama y limpia el worktree">
               <GitMerge /> Completar
+            </Button>
+          ) : null}
+          {d.resume && !d.busy ? (
+            <Button size="sm" onClick={() => setResuming(true)} title={`Volver a la implementación en este mismo intento; el gate ${d.resume.gate} sigue firmado`}>
+              <Play /> Reanudar desde el gate {d.resume.gate}
             </Button>
           ) : null}
           {retryable ? (
@@ -316,6 +323,7 @@ export function RunBoard({
           <FindingsTable
             items={d.findings.items}
             pending={d.findings.pending}
+            resolved={d.findings.resolved_by_review ?? []}
             verdicts={meta.verdicts}
             roles={d.gate?.findings_roles ?? []}
             signer={signer}
@@ -368,6 +376,7 @@ export function RunBoard({
         </div>
       </div>
       <CompleteDialog open={completing} onOpenChange={setCompleting} state={st} onCompleted={run.reload} />
+      {d.resume ? <ResumeDialog open={resuming} onOpenChange={setResuming} state={st} point={d.resume} onResumed={run.reload} /> : null}
       <RetryDialog open={retrying} onOpenChange={setRetrying} state={st} release={d.release} onRetried={run.reload} />
     </div>
   );
@@ -400,9 +409,21 @@ function RunAlerts({
     );
   } else if (st.status === "ESCALATED" || st.status === "NOT READY") {
     alerts.push(
-      <Callout key="stop" tone="danger" icon={<AlertTriangle />} title={st.status === "ESCALATED" ? "Run escalado a un humano (no se reanuda)" : "No listo para merge"}>
+      <Callout
+        key="stop"
+        tone="danger"
+        icon={<AlertTriangle />}
+        title={st.status !== "ESCALATED" ? "No listo para merge" : detail.resume ? `Run escalado (reanudable desde el gate ${detail.resume.gate})` : "Run escalado a un humano (no se reanuda)"}
+      >
         <p className="break-words">{stopReason(st, detail.release) || "Sin motivo registrado."}</p>
-        <p className="mt-1">Usa Reintentar para editar el CR y correr un intento nuevo; este intento se archiva y su rama se conserva.</p>
+        {detail.resume ? (
+          <p className="mt-1">
+            Requisitos y plan siguen firmados: lo que falló fue la implementación. Usa <b>Reanudar desde el gate {detail.resume.gate}</b> para
+            volver al Coder en este mismo intento (conservando o descartando el código). Reintentar solo si el CR tiene que cambiar.
+          </p>
+        ) : (
+          <p className="mt-1">Usa Reintentar para editar el CR y correr un intento nuevo; este intento se archiva y su rama se conserva.</p>
+        )}
       </Callout>,
     );
   } else if (st.status === "READY FOR HUMAN MERGE") {
@@ -453,6 +474,17 @@ function RunAlerts({
       </Callout>,
     );
   }
+  if (st.blocked && !detail.busy) {
+    alerts.push(
+      <Callout key="blocked" tone="warning" icon={<AlertTriangle />} title={`${BLOCK_COPY[st.blocked.cause] ?? "Run bloqueado"} (no es un fallo del CR)`}>
+        <p className="whitespace-pre-line break-words">{st.blocked.reason}</p>
+        <p className="mt-1">
+          El run sigue en <span className="font-mono">{statusLabel(st.status)}</span>: pulsa Avanzar para repetir esa fase. No
+          gasta aclaraciones del PO, rondas de fix ni intentos.
+        </p>
+      </Callout>,
+    );
+  }
   if (st.paused && !detail.busy) {
     alerts.push(
       <Callout key="paused" tone="info" icon={<Pause />} title={`Run pausado en ${statusLabel(st.paused.status)}`}>
@@ -461,7 +493,9 @@ function RunAlerts({
       </Callout>,
     );
   }
-  if (o && o.kind !== "awaiting" && o.kind !== "done" && o.kind !== "paused" && o.kind !== "running") {
+  // un bloqueo persistido ya se muestra arriba con su causa: no repetir el aviso en memoria
+  const shownAsBlock = o?.kind === "blocked" && st.blocked && !detail.busy;
+  if (o && !shownAsBlock && o.kind !== "awaiting" && o.kind !== "done" && o.kind !== "paused" && o.kind !== "running") {
     const copy = OUTCOME_COPY[o.kind];
     alerts.push(
       <Callout key="outcome" tone={copy.tone} title={copy.title}>

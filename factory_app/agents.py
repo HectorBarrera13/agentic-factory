@@ -19,6 +19,7 @@ from google.adk.agents.llm_agent import LlmAgent
 from . import drivers, loop_guard
 from .audit import record_tool_call, record_tool_error, record_tool_start
 from .context import project
+from .finish_contract import finish_fix
 from .models import build_llm
 from .prompts import (
     CODER_INSTRUCTION,
@@ -31,7 +32,9 @@ from .prompts import (
     render,
 )
 from .providers import model_caps
+from .review_contract import finish_review
 from .tools import (
+    edit_product_file,
     inspect_git_diff,
     list_repo_files,
     read_repo_file,
@@ -117,7 +120,7 @@ def make_coder_agent() -> LlmAgent:
         "CoderAgent",
         "Implements an approved human plan with bounded write capability (src+tests only).",
         CODER_INSTRUCTION,
-        [*READ_TOOLS, write_product_file],
+        [*READ_TOOLS, write_product_file, edit_product_file, finish_fix],
         "coder_report",
     )
 
@@ -137,7 +140,7 @@ def make_reviewer_agent() -> LlmAgent:
         "ReviewerAgent",
         "Independent read-only software reviewer.",
         REVIEWER_INSTRUCTION,
-        [*READ_TOOLS, inspect_git_diff],
+        [*READ_TOOLS, inspect_git_diff, finish_review],
         "review_report",
     )
 
@@ -147,7 +150,7 @@ def make_security_agent() -> LlmAgent:
         "SecurityAgent",
         "Independent read-only security reviewer.",
         SECURITY_INSTRUCTION,
-        [*READ_TOOLS, inspect_git_diff, run_security_scans_tool],
+        [*READ_TOOLS, inspect_git_diff, run_security_scans_tool, finish_review],
         "security_report",
     )
 

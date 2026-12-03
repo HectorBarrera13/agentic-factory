@@ -42,6 +42,77 @@ def test_in_a_phase_an_existing_file_must_be_read_before_it_is_rewritten(sandbox
     assert tools.write_product_file("campusflow/app.py", "y = 2\n")["ok"]
 
 
+BIG_FILE = "".join(f"export function f{i}() {{ return {i}; }}\n" for i in range(40))
+
+
+@pytest.mark.parametrize("filler", ["PLACEHOLDER", "...", "<full file content>", "// TODO", ""])
+def test_a_placeholder_never_replaces_a_real_file(sandbox, filler):
+    """CR-10: el Coder escribio `PLACEHOLDER` sobre js/storage.js y el run escalo por eso."""
+    app = sandbox / "campusflow" / "app.py"
+    app.write_text(BIG_FILE, encoding="utf-8")
+    with tools.phase_reads():
+        assert tools.read_product_file("campusflow/app.py")["ok"]  # aunque lo haya leido
+        out = tools.write_product_file("campusflow/app.py", filler)
+    assert out["ok"] is False and "Nada se escribio" in out["error"]
+    assert app.read_text(encoding="utf-8") == BIG_FILE
+
+
+def test_degenerate_writes_are_rejected_but_real_edits_pass(sandbox):
+    app = sandbox / "campusflow" / "app.py"
+    app.write_text(BIG_FILE, encoding="utf-8")
+    # un relleno tampoco vale como archivo nuevo
+    assert tools.write_product_file("campusflow/nuevo.py", "PLACEHOLDER")["ok"] is False
+    # borrar casi todo un archivo grande en 1-3 lineas no es una edicion
+    assert tools.write_product_file("campusflow/app.py", "x = 1\n")["ok"] is False
+    assert tools.write_test_file("tests/test_x.py", "TODO")["ok"] is False
+    # ediciones reales, aunque achiquen bastante, pasan
+    half = "".join(BIG_FILE.splitlines(keepends=True)[:20])
+    assert tools.write_product_file("campusflow/app.py", half)["ok"]
+    assert tools.write_product_file("campusflow/tiny.py", "x = 1\n")["ok"]
+    assert tools.write_product_file("campusflow/tiny.py", "y = 2\n")["ok"]  # archivo chico
+
+
+def test_a_large_file_is_changed_with_a_targeted_edit(sandbox):
+    """CR-10: para tocar un js/app.js de 20 KB el Coder tenia que reenviarlo entero; no lo
+    hizo en ninguna ronda y los findings nunca se cerraron."""
+    app = sandbox / "campusflow" / "app.py"
+    app.write_text(BIG_FILE, encoding="utf-8")
+    with tools.phase_reads(), tools.phase_writes():
+        out = tools.edit_product_file(
+            "campusflow/app.py", "export function f7() { return 7; }",
+            "export function f7() { return searchNotes(7); }")
+        assert out["ok"], out
+    text = app.read_text(encoding="utf-8")
+    assert "return searchNotes(7);" in text and text.count("\n") == BIG_FILE.count("\n")
+    assert "export function f8() { return 8; }" in text  # lo demas queda igual
+
+
+@pytest.mark.parametrize(
+    ("old", "match"),
+    [("no existe en el archivo", "no aparece tal cual"),
+     ("export function", "aparece 40 veces"),
+     ("", "old_text vacio")],
+)
+def test_an_ambiguous_or_missing_fragment_writes_nothing(sandbox, old, match):
+    app = sandbox / "campusflow" / "app.py"
+    app.write_text(BIG_FILE, encoding="utf-8")
+    out = tools.edit_product_file("campusflow/app.py", old, "x")
+    assert out["ok"] is False and match in out["error"]
+    assert app.read_text(encoding="utf-8") == BIG_FILE
+
+
+def test_edits_keep_the_write_guards(sandbox):
+    app = sandbox / "campusflow" / "app.py"
+    app.write_text(BIG_FILE, encoding="utf-8")
+    # areas prohibidas y archivos inexistentes
+    assert "write" in tools.edit_product_file("docs/REQUIREMENTS.md", "a", "b")["error"]
+    assert "no existe" in tools.edit_product_file("campusflow/nuevo.py", "a", "b")["error"]
+    # un reemplazo que deja el archivo en relleno se rechaza igual que una escritura
+    out = tools.edit_product_file("campusflow/app.py", BIG_FILE, "PLACEHOLDER")
+    assert out["ok"] is False and "Nada se escribio" in out["error"]
+    assert app.read_text(encoding="utf-8") == BIG_FILE
+
+
 def test_each_phase_starts_without_known_files(sandbox):
     (sandbox / "campusflow" / "app.py").write_text("A = 1\n", encoding="utf-8")
     with tools.phase_reads():

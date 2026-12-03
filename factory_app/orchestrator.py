@@ -27,12 +27,13 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import activity, control, errors
+from . import activity, control, errors, finish_contract, review_contract, verify_triage
 from .context import project, run_scope
 from .project import Limits
 
@@ -139,6 +140,71 @@ def invalid_answer(reco: str | None) -> str:
     return f"respuesta del modelo sin RECOMMENDATION valida ({reco})"
 
 
+VALID_RECOMMENDATIONS = frozenset({"PROCEED", "HUMAN_CLARIFICATION_REQUIRED"})
+# Una respuesta que rompe el contrato (vacia, sin RECOMMENDATION, PROCEED sin contenido) es
+# un fallo del MODELO, no del CR: se repite la fase con un recordatorio antes de detenerse.
+# Antes abria el gate de requisitos como si el PO tuviera que aclarar algo y gastaba una de
+# sus aclaraciones: con un modelo que a veces olvida la linea, el CR "pasaba al 3er intento"
+# o escalaba por "aclaraciones agotadas" sin que nadie hubiera preguntado nada.
+CONTRACT_RETRIES = 2
+CONTRACT_REMINDER = (
+    "Your previous answer for this phase broke the output contract ({why}). Answer again "
+    "from scratch: the full report, and as its LAST line exactly `RECOMMENDATION: PROCEED` or "
+    "`RECOMMENDATION: HUMAN_CLARIFICATION_REQUIRED`."
+)
+
+
+# Una ronda del Coder que termina SIN cambiar codigo (CR-10: "sustituire las pruebas..." y
+# fin del turno) no cuenta como hecha: se le insiste en la misma fase antes de gastar
+# verificacion, review y una ronda de fix en repetir el mismo resultado.
+# La ronda solo cierra con finish_fix, comprobado contra el diff (finish_contract.py).
+NO_CHANGE_RETRIES = 2
+NO_CHANGE_REMINDER = (
+    "Your previous turn in this phase did NOT close the round: {problems}. Describing what "
+    "you will do does not change the code. Do it now: read what you need and call "
+    "edit_product_file (one exact fragment per call) or write_product_file until the change "
+    "is in place, then call finish_fix declaring every id of FINISH_CONTRACT. Your previous "
+    "answer was:\n{previous}"
+)
+FINISH_CONTRACT = (
+    "Ids this round must close with finish_fix: {ids}.\n"
+    "resolved: \"ID: file1, file2\" (files you changed for it in THIS round); unresolved: "
+    "\"ID: concrete reason\". {meaning}"
+)
+_FINISH_MEANING = {
+    finish_contract.PLAN_ID: "PLAN = the approved plan of this Change Request.",
+    finish_contract.VERIFY_ID: "VERIFY = the failing verification in VERIFICATION_SUMMARY.",
+}
+
+
+def run_with_contract(executor: AgentExecutor, run_dir: Path, phase: str, ctx: dict) -> dict:
+    """Ejecuta una fase de RECOMMENDATION_PHASES; si la respuesta no cumple el contrato la
+    repite hasta CONTRACT_RETRIES veces (sesion nueva + recordatorio en el prompt)."""
+    out = executor.run_agent(phase, ctx)
+    tries = 0
+    while out.get("recommendation") not in VALID_RECOMMENDATIONS and tries < CONTRACT_RETRIES:
+        tries += 1
+        why = invalid_answer(out.get("recommendation"))
+        activity.emit("answer_retry", run_dir, phase=phase, n=tries, cap=CONTRACT_RETRIES,
+                      reason=why)
+        control.check_pause(f"pausado durante {phase}")
+        out = executor.run_agent(
+            phase, {**ctx, "contract_reminder": CONTRACT_REMINDER.format(why=why)}
+        )
+    return out
+
+
+def _contract_block(run_dir: Path, change_id: str, phase: str, reco: str | None) -> None:
+    _block(
+        run_dir, change_id, "model_contract",
+        f"{phase}: {invalid_answer(reco)} en {CONTRACT_RETRIES + 1} respuestas seguidas. "
+        "Es un fallo del modelo, no del Change Request: no se abrio ningun gate ni se gasto "
+        "una aclaracion del PO. Pulsa Avanzar para repetir la fase o cambia el modelo del "
+        "rol en Ajustes.",
+        phase=phase,
+    )
+
+
 def _retry_hint_seconds(exc: BaseException) -> int | None:
     """Segundos que el proveedor pide esperar (p. ej. RetryInfo.retryDelay de genai); lo
     interpreta el driver que reconoce el formato."""
@@ -177,6 +243,11 @@ class AgentExecutor(ABC):
     @abstractmethod
     def run_verification(self) -> dict: ...
 
+    def run_baseline(self) -> dict | None:
+        """Los comandos de verificacion ANTES del Coder (linea base del run). None = este
+        ejecutor no la mide: los fallos de verificacion no se comparan con nada."""
+        return None
+
 
 class FakeExecutor(AgentExecutor):
     """Plantillas deterministas configurables para pruebas de comportamiento.
@@ -185,14 +256,25 @@ class FakeExecutor(AgentExecutor):
     verify_fail:     numero de verificaciones iniciales que FALLAN (E03).
     review_report:   texto de la PRIMERA revision (p.ej. con "MUST FIX: 1 (RF-01)");
                      las revisiones posteriores quedan limpias (fix efectivo).
+    baseline:        resultado de la linea base (None = sin linea base, como antes).
     """
 
-    def __init__(self, ambiguous_cr: bool = False, verify_fail: int = 0, review_report: str = ""):
+    # re-review: el fake da veredictos como un Reviewer que cumple (False = no los da)
+    auto_verdicts = True
+
+    def __init__(self, ambiguous_cr: bool = False, verify_fail: int = 0, review_report: str = "",
+                 baseline: dict | None = None):
         self.ambiguous_cr = ambiguous_cr
         self.verify_fail = verify_fail
         self.review_report = review_report
+        self.baseline = baseline
+        self.baseline_calls = 0
         self._verify_calls = 0
         self._review_calls = 0
+
+    def run_baseline(self) -> dict | None:
+        self.baseline_calls += 1
+        return self.baseline
 
     def run_agent(self, phase: str, context: dict) -> dict:
         cid = context["change_id"]
@@ -234,7 +316,40 @@ class FakeExecutor(AgentExecutor):
             "fix": f"# Fix {cid}\n\nSolo findings autorizados corregidos.\n",
             "evidence": f"# Evidence {cid}\n",
         }
+        if phase in ("implement", "fix"):
+            self._finish_round()
         return {"report": content.get(phase, f"# {phase} {cid}\n"), "recommendation": "PROCEED"}
+
+    @staticmethod
+    def verdicts(rnd, report: str) -> dict | None:
+        """Veredicto de un Reviewer que cumple: persiste lo que su reporte sigue listando;
+        lo demas, resuelto con evidencia en un archivo que cambio. Sin cambios, ninguno."""
+        rows = _row_severities(report)
+        changed = sorted(rnd.changed)
+        out = {}
+        for fid in rnd.required:
+            if rows.get(fid) in review_contract.OPEN_SEVERITIES:
+                out[fid] = (review_contract.PERSISTS, "sigue listado en el reporte (fake)")
+            elif changed:
+                out[fid] = (review_contract.RESOLVED, f"{changed[0]}:1 corregido (fake)")
+            else:
+                return None
+        return out
+
+    @staticmethod
+    def _finish_round() -> None:
+        """Como un Coder que cumple: cierra con finish_fix declarando lo que de verdad cambio.
+        Sin cambios solo puede cerrar el plan ("no changes" con motivo); un fix, nunca."""
+        rnd = finish_contract.active_round()
+        if rnd is None or rnd.root is None:
+            return
+        changed = sorted(finish_contract.changed_files(rnd.root, rnd.base))
+        if changed:
+            finish_contract.finish_fix(
+                [f"{fid}: {', '.join(changed)}" for fid in rnd.required], [], "fake")
+        elif rnd.required == [finish_contract.PLAN_ID]:
+            finish_contract.finish_fix(
+                ["PLAN: no changes: el codigo del fake ya cumple el plan"], [], "fake")
 
     def run_verification(self) -> dict:
         self._verify_calls += 1
@@ -423,6 +538,11 @@ class ADKExecutor(AgentExecutor):
                 delay = self.backoff_base * (2 ** (attempt - 1)) + random.uniform(0, 2)
                 print(f"  [llm] {phase}: transitorio ({type(exc).__name__}), "
                       f"intento {attempt}/{max_retries} en {delay:.1f}s")
+                # visible en Studio: sin esto la fase parecia colgada mientras esperaba
+                activity.emit(
+                    "llm_retry", phase=phase, scope="phase", n=attempt, cap=max_retries,
+                    delay_s=round(delay, 1), error=f"{type(exc).__name__}: {exc}"[:200],
+                )
                 control.sleep(delay)  # la pausa corta la espera
                 continue
             # exito: los reintentos que costo tambien cuentan en la metrica (§19.1)
@@ -454,10 +574,16 @@ class ADKExecutor(AgentExecutor):
 
         return run_baseline_verification()
 
+    def run_baseline(self) -> dict | None:
+        from .tools import run_verification_commands
+
+        return run_verification_commands(baseline=True)
+
     @staticmethod
     def _prompt(phase: str, context: dict) -> str:
         bits = [f"Change ID: {context['change_id']}"]
         for key in (
+            "contract_reminder",
             "cr_text",
             "po_clarification",
             "human_gate_notes",
@@ -468,6 +594,8 @@ class ADKExecutor(AgentExecutor):
             "verification_summary",
             "prior_findings",
             "accepted_blocking_findings",
+            "finish_contract",
+            "review_contract",
         ):
             if context.get(key):
                 text = str(context[key])
@@ -550,6 +678,27 @@ class _Tracked(AgentExecutor):
         )
         return out
 
+    def run_baseline(self) -> dict | None:
+        # eventos propios (no phase_*): el diagrama no debe mostrar "Verificacion" antes
+        # que el Coder; la linea base es un chequeo previo del entorno
+        import time
+
+        if (
+            type(self.inner).run_baseline is FakeExecutor.run_baseline
+            and getattr(self.inner, "baseline", None) is None
+        ):
+            return self.inner.run_baseline()  # simulacion sin linea base: nada que mostrar
+        activity.emit("baseline_start", self.run_dir, role="verify")
+        t0 = time.monotonic()
+        out = self.inner.run_baseline()
+        if out is not None:
+            tests, failed, _ = parse_verification(out)
+            activity.emit(
+                "baseline_end", self.run_dir, role="verify", ok=bool(out.get("ok")),
+                tests=tests, failed=failed, duration_ms=int((time.monotonic() - t0) * 1000),
+            )
+        return out
+
 
 # ================================================================= estado
 def _state_path(run_dir: Path) -> Path:
@@ -558,6 +707,8 @@ def _state_path(run_dir: Path) -> Path:
 
 def _update_state(run_dir: Path, **kw) -> dict:
     state = json.loads(_state_path(run_dir).read_text(encoding="utf-8"))
+    if "status" in kw and kw["status"] != state.get("status"):
+        state.pop("blocked", None)  # el run salio de la fase bloqueada: el bloqueo ya no aplica
     state.update(kw)
     state.setdefault("transitions", []).append({"status": state["status"], "at": _now()})
     _state_path(run_dir).write_text(json.dumps(state, indent=2), encoding="utf-8")
@@ -677,6 +828,34 @@ def _escalate(run_dir: Path, change_id: str, reason: str, **kw) -> dict:
     )
     _write_consolidated_evidence(change_id, state, run_dir)
     return state
+
+
+# Causas de un bloqueo (run reanudable en su fase; NO es un problema del Change Request):
+#   model_contract       el modelo no respondio con el contrato (sin RECOMMENDATION valida)
+#   verify_environment   un comando de verificacion no pudo correr (entorno / config)
+#   verify_preexisting   lo que falla ya fallaba antes del cambio (linea base del run)
+#   coder_incomplete     el Coder no cerro la ronda con un finish_fix valido (sin cambios
+#                        reales o archivos declarados que no cambiaron), tras insistirle
+#   coder_unresolved     el Coder declaro ids que no pudo resolver, con su motivo
+#   reviewer_incomplete  Reviewer/Security no dieron un veredicto valido de los findings
+#                        corregidos en una re-review, tras insistirles
+BLOCK_CAUSES = ("model_contract", "verify_environment", "verify_preexisting",
+                "coder_incomplete", "coder_unresolved", "reviewer_incomplete")
+
+
+def _block(run_dir: Path, change_id: str, cause: str, reason: str, phase: str,
+           **kw) -> None:
+    """Detiene el run SIN escalar: el estado queda en su fase (Avanzar la repite), no se
+    gastan aclaraciones del PO, rondas de fix ni intentos. El motivo queda en el estado
+    (Studio lo muestra aunque se reinicie) y en la actividad."""
+    activity.emit("blocked", run_dir, phase=phase, cause=cause, reason=reason[:600])
+    state = _load_state(run_dir)
+    state.update(kw)
+    state["blocked"] = {"cause": cause, "phase": phase, "reason": reason, "at": _now()}
+    state.setdefault("transitions", []).append(
+        {"status": state.get("status"), "event": "BLOCKED", "cause": cause, "at": _now()})
+    _state_path(run_dir).write_text(json.dumps(state, indent=2), encoding="utf-8")
+    raise Blocked(f"{change_id}: {reason}")
 
 
 def _write_consolidated_evidence(change_id: str, state: dict, run_dir: Path) -> dict:
@@ -1153,6 +1332,227 @@ def archive_run_branch(change_id: str, attempt: int) -> str | None:
     return target
 
 
+# ================================================================= reanudar desde el gate
+# Escalados por agotar rondas DESPUES del gate del plan: requisitos y plan siguen firmados y
+# valen; lo que fallo fue la implementacion. Reanudar es como una pausa larga: el MISMO intento
+# vuelve a la implementacion con rondas nuevas, sin rehacer intake ni gates ya firmados.
+# (Reintentar sigue siendo para cuando el CR cambia: intento nuevo y todos los gates.)
+RESUMABLE_STOPS = ("verification FAIL tras", "findings bloqueantes aceptados tras")
+RESUME_DIR = "reanudaciones"
+# Lo que sigue valiendo al descartar el codigo: CR, intake, plan, sus firmas y la linea base.
+_KEEP_ON_RESET = (
+    "00-", "01-", "02-", "03-", "04-", "human-requirements-decision", "human-plan-decision",
+)
+_KEEP_FILES = {"factory-state.json", "activity.jsonl", "tool-calls.jsonl",
+               "context-manifest.json", "06b-baseline-verification.json",  # BASELINE_FILE
+               "cli-sessions.json"}
+# Roles que trabajan DESPUES del gate del plan: al reanudar empiezan con sesion del CLI nueva.
+# CR-10: la sesion del Coder (19 llamadas) recordaba "app.js es PLACEHOLDER, no puedo
+# completarlo" y siguio negandose a escribir aun con el archivo ya restaurado.
+_RESUME_FRESH_ROLES = ("coder", "test_analyst", "reviewer", "security", "evidence")
+
+
+def resume_point(state: dict) -> dict | None:
+    """Desde donde se puede reanudar un run escalado sin intento nuevo (None = no se puede).
+    `damaged`: archivos que la rama del run dejo rotos (relleno o casi vacios)."""
+    if state.get("status") != "ESCALATED" or state.get("awaiting_gate"):
+        return None
+    reason = str(state.get("stop_reason") or "")
+    if not reason.startswith(RESUMABLE_STOPS):
+        return None
+    gates = state.get("human_gates") or {}
+    if any(gates.get(g) not in {"APPROVED", "MODIFIED"} for g in ("requirements", "plan")):
+        return None
+    return {"gate": "plan", "reason": reason, "damaged": damaged_files(state)}
+
+
+MAX_DAMAGE_SCAN = 200
+
+
+def damaged_files(state: dict) -> list[dict]:
+    """Archivos que la rama del run tiene como relleno ('PLACEHOLDER') o casi vacios respecto
+    al commit base. CR-10: un fix escribio 'PLACEHOLDER' sobre js/app.js; el Coder ya no podia
+    ver el original y cada ronda (tambien tras reanudar) terminaba sin cambios."""
+    from .tools import degenerate_content  # import diferido: tools no depende del motor
+
+    base, branch = state.get("base_commit"), state.get("branch")
+    if not base or not branch or not _has_git():
+        return []
+    r = _git(["diff", "--name-status", "--no-renames", "--diff-filter=AM", base, branch])
+    if r.returncode != 0:
+        return []
+    out: list[dict] = []
+    for line in r.stdout.splitlines()[:MAX_DAMAGE_SCAN]:
+        status, _, path = line.partition("\t")
+        new = _git(["show", f"{branch}:{path}"])
+        if new.returncode != 0:
+            continue
+        old = _git(["show", f"{base}:{path}"]).stdout if status == "M" else None
+        why = degenerate_content(old, new.stdout)
+        if why:
+            out.append({"path": path, "why": why, "added": status == "A"})
+    return out
+
+
+def _restore_damaged(change_id: str, damaged: list[dict], base: str) -> str:
+    """Devuelve los archivos rotos a su version del commit base (los agregados rotos se
+    quitan) y lo comitea en la rama del run. Retorna el commit corto o ''."""
+    wt = _ensure_worktree(change_id)
+    for d in damaged:
+        if d["added"]:
+            _git(["rm", "-q", "-f", "--", d["path"]], wt)
+        else:
+            _git(["checkout", base, "--", d["path"]], wt)
+    return _commit_product_changes(
+        change_id, "restaurar archivos rotos desde el commit base: "
+        + ", ".join(d["path"] for d in damaged))
+
+
+def _archive_branch_tip(change_id: str, state: dict, n: int) -> str | None:
+    """Guarda la rama del run como `<rama>-reanudacion<n>` y la devuelve a su commit base
+    (nada se borra: los commits del intento quedan en la rama archivada)."""
+    base = state.get("base_commit")
+    branch = state.get("branch") or project().branch(change_id)
+    if not _has_git() or not base:
+        return None
+    if _git(["rev-parse", "--verify", f"refs/heads/{branch}"]).returncode != 0:
+        return None
+    k = n
+    while _git(["rev-parse", "--verify", f"refs/heads/{branch}-reanudacion{k}"]).returncode == 0:
+        k += 1
+    saved = f"{branch}-reanudacion{k}"
+    r = _git(["branch", saved, branch])
+    if r.returncode != 0:
+        raise Blocked(f"{change_id}: no se pudo guardar la rama {branch}: {r.stderr.strip()}")
+    wt = _ensure_worktree(change_id)
+    _git(["reset", "-q", "--hard", base], wt)
+    _git(["clean", "-q", "-fd", "--", *_code_paths()], wt)
+    return saved
+
+
+def resume_from_gate(change_id: str, reason: str, recorded_by: str, role: str,
+                     reset_code: bool) -> dict:
+    """Reanuda un run ESCALATED desde el ultimo gate firmado que sigue valido (el del plan).
+
+    reset_code=False: conserva el codigo y vuelve a VERIFICAR con rondas de fix nuevas (los
+        fallos van al Coder como siempre).
+    reset_code=True: guarda la rama del run, la devuelve al commit base y archiva los
+        artefactos de la implementacion en `reanudaciones/<n>/`; el Coder implementa el plan
+        aprobado desde cero (gates de review y release vuelven a PENDING)."""
+    change_id = change_id.strip().upper()
+    with run_scope(change_id):
+        run_dir = project().run_dir(change_id)
+        state = _load_state(run_dir)
+        point = resume_point(state)
+        if point is None:
+            raise Blocked(
+                f"{change_id}: solo se reanuda un run escalado por rondas agotadas despues del "
+                "gate del plan; para cambiar el CR usa Reintentar"
+            )
+        resumes = list(state.get("resumes") or [])
+        n = len(resumes) + 1
+        archive = run_dir / RESUME_DIR / str(n)
+        saved_branch = None
+        restored: list[str] = []
+        restore_commit = ""
+        if not reset_code and point["damaged"]:
+            # conservar el codigo NO incluye conservar archivos rotos: el Coder no puede
+            # rehacer lo que ya no ve, asi que vuelven a su version del commit base
+            restore_commit = _restore_damaged(change_id, point["damaged"],
+                                              state["base_commit"])
+            restored = [d["path"] for d in point["damaged"]]
+        if reset_code:
+            saved_branch = _archive_branch_tip(change_id, state, n)
+            archive.mkdir(parents=True, exist_ok=True)
+            for item in sorted(run_dir.iterdir()):
+                if item.is_dir() or item.name in _KEEP_FILES or item.name.startswith(
+                    _KEEP_ON_RESET
+                ):
+                    continue
+                shutil.move(str(item), str(archive / item.name))
+        now = _now()
+        entry = {
+            "n": n, "from_gate": point["gate"], "stop_reason": point["reason"],
+            "by": recorded_by, "role": role, "reason": reason, "at": now,
+            "reset_code": reset_code, "saved_branch": saved_branch, "restored": restored,
+            "archive": archive.relative_to(project().root).as_posix() if reset_code else None,
+        }
+        # escalado por rondas de review: lo aceptado en el gate sigue valiendo y va al Coder
+        # con rondas nuevas (sin esto se volvia a verificar y el gate reabria con el reporte
+        # viejo: el Reviewer no corria y el fix aceptado nunca llegaba al Coder)
+        pending_fix = None if reset_code else state.get("pending_fix")
+        fields: dict = {
+            "status": "IMPLEMENT_PENDING" if reset_code else "VERIFY_PENDING",
+            "stop_reason": "", "escalated_at": "", "awaiting_gate": "",
+            "verify_rounds": 0, "verify_streak": 0, "review_rounds": 0,
+            "implement_inflight": "", "round_base": "", "pending_fix": None,
+            "resumes": [*resumes, entry],
+            # lo que siga se revisa de nuevo: nunca se reabre el gate con un reporte viejo
+            "reviewed_round": None, "resolved_by_review": [],
+        }
+        if reset_code:
+            not_run = initial_results()
+            fields.update(
+                iterations=0, fix_reason="", fix_details="", last_fix_reason="",
+                fixed_findings=[], last_commit="", reviewed_round=None, evidence="",
+                human_gates={**state["human_gates"], "review": "PENDING", "release": "PENDING"},
+                gate_signers={k: v for k, v in (state.get("gate_signers") or {}).items()
+                              if k in ("requirements", "plan")},
+                **not_run,
+            )
+        state.update(fields)
+        state.pop("blocked", None)
+        state.setdefault("transitions", []).append(
+            {"status": state["status"], "event": "RESUMED_FROM_GATE", "gate": point["gate"],
+             "at": now})
+        _state_path(run_dir).write_text(json.dumps(state, indent=2), encoding="utf-8")
+        from . import cli_sessions  # import diferido, como en ADKExecutor
+
+        for role in _RESUME_FRESH_ROLES:
+            cli_sessions.drop(run_dir, role)  # contexto limpio: lo vigente esta en artefactos
+        (run_dir / f"00-reanudacion-{n}.md").write_text(
+            "\n".join([
+                f"# Reanudacion {n} — {change_id} (desde el gate {point['gate']})",
+                "",
+                f"- Decidido por: {recorded_by}",
+                f"- Fecha: {now}",
+                f"- Motivo: {reason}",
+                f"- Escalado que se reanuda: {point['reason']}",
+                "- Codigo: " + ("descartado; el Coder implementa el plan aprobado desde el "
+                                "commit base" if reset_code else
+                                "se conserva; el Coder corrige los findings aceptados ("
+                                + ", ".join(pending_fix["blocking"]) + ") con rondas nuevas"
+                                if pending_fix else "se conserva; se vuelve a "
+                                "verificar con rondas de fix nuevas"),
+                *([f"- Archivos rotos restaurados desde el commit base: {', '.join(restored)}"
+                   + (f" (commit {restore_commit})" if restore_commit else "")]
+                  if restored else []),
+                *([f"- Rama guardada: {saved_branch}"] if saved_branch else []),
+                *([f"- Artefactos anteriores: {entry['archive']}"] if reset_code else []),
+                "",
+                "> Mismo intento: requisitos y plan siguen firmados. No es un intento nuevo.",
+                "",
+            ]),
+            encoding="utf-8",
+        )
+        activity.emit("resumed_from_gate", run_dir, gate=point["gate"], by=recorded_by,
+                      reason=reason, status=state["status"], n=n, restored=restored,
+                      kept_code=not reset_code)
+        if pending_fix:
+            state = _start_review_fix(run_dir, state, pending_fix, 0,
+                                      project().config.limits.review_rounds)
+        return state
+
+
+def initial_results() -> dict:
+    """Resultados de verificacion/review/security sin correr (mismo shape que start_run)."""
+    return {
+        "verification": {"status": "NOT_RUN", "tests": 0, "failed": 0, "lint": "NOT_RUN"},
+        "review": {"status": "NOT_RUN", "must_fix": 0, "should_fix": 0},
+        "security": {"status": "NOT_RUN", "high": 0, "medium": 0},
+    }
+
+
 def _diff_range(state: dict) -> str:
     base = state.get("base_commit") or project().config.git.base_branch
     return f"{base}...{state.get('branch') or 'HEAD'}"
@@ -1160,6 +1560,185 @@ def _diff_range(state: dict) -> str:
 
 def _run_diff_range(run_dir: Path) -> str:
     return _diff_range(_load_state(run_dir) if _state_path(run_dir).is_file() else {})
+
+
+# ================================================================= linea base de verificacion
+BASELINE_FILE = "06b-baseline-verification.json"
+
+
+def _baseline_key(state: dict) -> dict:
+    """La linea base vale para esta base del run y estos comandos (si cambian, se repite)."""
+    return {
+        "base_commit": state.get("base_commit", ""),
+        "commands": [c.label() for c in project().config.verify.commands],
+    }
+
+
+def _load_baseline(run_dir: Path, state: dict) -> dict | None:
+    """Resultado de la linea base vigente (None: no se midio o ya no corresponde)."""
+    path = run_dir / BASELINE_FILE
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if data.get("key") != _baseline_key(state) or not data.get("usable"):
+        return None
+    return data.get("result")
+
+
+def _preflight_verification(change_id: str, run_dir: Path, state: dict,
+                            executor: AgentExecutor) -> None:
+    """Corre la verificacion en el worktree del run ANTES del Coder (una vez por base).
+
+    - Un comando que no puede correr (entorno/config) bloquea aqui: el Coder no se gasta en
+      un entorno roto y el run no cae despues en rondas de fix imposibles.
+    - Fallos reales previos (tests que ya fallaban) no bloquean: quedan como linea base para
+      no culpar al cambio por ellos en la verificacion."""
+    if _load_baseline(run_dir, state) is not None:
+        return
+    v = executor.run_baseline()
+    if v is None:
+        return
+    tri = verify_triage.triage(v, None)
+    env = [f for f in tri["failures"] if f["cause"] == verify_triage.ENVIRONMENT]
+    preexisting = [f for f in tri["failures"] if f["cause"] != verify_triage.ENVIRONMENT]
+    (run_dir / BASELINE_FILE).write_text(
+        json.dumps({"key": _baseline_key(state), "at": _now(), "usable": not env,
+                    "result": v, "triage": tri}, indent=2),
+        encoding="utf-8",
+    )
+    if env:
+        _block(
+            run_dir, change_id, "verify_environment",
+            "los comandos de verificacion no pueden correr en el worktree del run (chequeo "
+            "previo, antes del Coder):\n" + verify_triage.describe(tri, verify_triage.ENVIRONMENT)
+            + "\nNo es un fallo del Change Request y el Coder no se ejecuto. Corrige el entorno "
+            "o los comandos (Ajustes > Verificacion) y pulsa Avanzar.",
+            phase="implement",
+        )
+    if preexisting:
+        _set_fields(run_dir, baseline_failures=[f["command"] for f in preexisting])
+        activity.emit("baseline_warning", run_dir,
+                      reason="ya fallaban antes del cambio: "
+                      + ", ".join(str(f["command"]) for f in preexisting))
+
+
+REVIEW_CONTRACT = (
+    "Findings the last fix round was sent to correct. Give ONE verdict for each with "
+    "finish_review after reading the changed code: {ids}."
+)
+REVIEW_REMINDER = (
+    "Your previous answer for this re-review did NOT close it: {problems}. Read the changed "
+    "code (inspect_git_diff / read tools), call finish_review with one verdict per id of "
+    "REVIEW_CONTRACT (\"ID: RESOLVED: file:line evidence\" or \"ID: PERSISTS: why\"), then "
+    "write your full report. Your previous answer was:\n{previous}"
+)
+
+
+def _run_review_phase(executor: AgentExecutor, run_dir: Path, change_id: str, phase: str,
+                      ctx: dict, ids: list[str], changed: set[str]) -> tuple[dict, dict | None]:
+    """Reviewer / Security. En una re-review con findings corregidos (`ids`), la fase solo
+    cierra con un finish_review valido (review_contract.py); si no, se le insiste y al final
+    el run se bloquea (reviewer_incomplete) sin abrir el gate."""
+    if not ids:
+        return executor.run_agent(phase, ctx), None
+    rnd = review_contract.ReviewRound(required=ids, changed=changed)
+    ctx = {**ctx, "review_contract": REVIEW_CONTRACT.format(ids=", ".join(ids))}
+    run_ctx, tries = ctx, 0
+    inner = getattr(executor, "inner", executor)
+    while True:
+        with review_contract.expecting(rnd):
+            out = executor.run_agent(phase, run_ctx)
+        report = str(out.get("report") or "")
+        if rnd.declared is None and isinstance(inner, FakeExecutor) and inner.auto_verdicts:
+            rnd.declared = FakeExecutor.verdicts(rnd, report)
+        problems = review_contract.problems(rnd.declared, rnd, report)
+        if not problems:
+            return out, rnd.declared
+        who = "el Reviewer" if phase == "review" else "Security"
+        if tries >= NO_CHANGE_RETRIES:
+            _block(
+                run_dir, change_id, "reviewer_incomplete",
+                f"{who} no cerro la re-review tras {tries + 1} intentos: "
+                + "; ".join(problems) + ". El gate no se abre con un reporte que no juzga el "
+                "fix: Avanzar repite la re-review.",
+                phase=phase,
+            )
+        tries += 1
+        activity.emit("reviewer_retry", run_dir, phase=phase, n=tries, cap=NO_CHANGE_RETRIES,
+                      problems=problems[:4])
+        control.check_pause(f"pausado durante {phase}")
+        rnd.declared, rnd.rejected = None, []
+        run_ctx = {**ctx, "contract_reminder": REVIEW_REMINDER.format(
+            problems="; ".join(problems), previous=report[-1500:])}
+
+
+def _start_review_fix(run_dir: Path, state: dict, fix: dict, done_rounds: int,
+                      cap: int) -> dict:
+    """Manda al Coder los findings bloqueantes aceptados en el gate review (ronda `fix`)."""
+    rounds = fix["round"]
+    _archive(run_dir, "human-review-decision.json", rounds)
+    _archive(run_dir, "human-findings-decisions.json", rounds)
+    activity.emit("fix_round", run_dir, fix="review", n=done_rounds + 1, cap=cap,
+                  findings=fix["blocking"])
+    return _update_state(
+        run_dir,
+        status="IMPLEMENT_PENDING",
+        iterations=rounds + 1,
+        review_rounds=done_rounds + 1,
+        fix_reason=fix["reason"],
+        fix_details=fix["details"],
+        fix_cited=fix.get("cited") or {},
+        last_fix_reason=fix["reason"],
+        pending_fix=None,
+        # los que pasaron por un Coder Fix: los unicos que luego pueden ser RESOLVED
+        fixed_findings=sorted(set(state.get("fixed_findings") or []) | set(fix["blocking"])),
+    )
+
+
+def _recover_interrupted_implement(change_id: str, run_dir: Path, state: dict) -> None:
+    """Una fase del Coder/Test Analyst que empezo y no termino (proceso cortado, Studio
+    reiniciado, error del modelo agotado) dejaba escrituras a medias en el worktree y cada
+    Avanzar se bloqueaba por 'cambios sin commitear'. Como en la pausa, el worktree DEL RUN
+    vuelve al commit de inicio de esa fase y la fase se repite entera."""
+    head = state.get("implement_inflight")
+    wt = project().work_root(change_id)
+    if not head or not _has_git() or wt == project().root or not (wt / ".git").exists():
+        return
+    dirty = _git(["status", "--porcelain", "--", *_code_paths()], wt).stdout.strip()
+    moved = _git(["rev-parse", "HEAD"], wt).stdout.strip() != head
+    if not dirty and not moved:
+        return
+    _git(["reset", "-q", "--hard", head], wt)
+    _git(["clean", "-q", "-fd", "--", *_code_paths()], wt)
+    activity.emit("phase_recovered", run_dir, phase="fix" if state.get("fix_reason")
+                  else "implement", head=head[:12], discarded=bool(dirty), rolled_back=moved)
+    state.setdefault("transitions", []).append(
+        {"status": state.get("status"), "event": "INTERRUPTED_PHASE_RECOVERED", "at": _now()})
+    _set_fields(run_dir, transitions=state["transitions"])
+
+
+def _verify_block(run_dir: Path, change_id: str, tri: dict, **kw) -> None:
+    if tri["cause"] == verify_triage.ENVIRONMENT:
+        cause, head = "verify_environment", (
+            "verificacion bloqueada por el entorno o la configuracion de los comandos:"
+        )
+        tail = ("Corrige el entorno o los comandos (Ajustes > Verificacion) y pulsa Avanzar: "
+                "se repite solo la verificacion.")
+    else:
+        cause, head = "verify_preexisting", (
+            "lo que falla ya fallaba antes del cambio (linea base del run):"
+        )
+        tail = ("Arregla esos fallos en el worktree del run o ajusta los comandos de "
+                "verificacion y pulsa Avanzar: se repite solo la verificacion.")
+    _block(
+        run_dir, change_id, cause,
+        f"{head}\n{verify_triage.describe(tri)}\nNo es un fallo del Change Request: no gasta "
+        f"rondas de fix ni intentos. {tail}",
+        phase="verify", **kw,
+    )
 
 
 # ================================================================= avance
@@ -1203,18 +1782,16 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
 
     # ---- 1 INTAKE
     if status == "INTAKE_PENDING":
-        out = executor.run_agent(
-            "intake",
+        out = run_with_contract(
+            executor, run_dir, "intake",
             {"change_id": change_id, "cr_text": cr_text, "po_clarification": clarification},
         )
         (run_dir / "01-intake-report.md").write_text(out["report"], encoding="utf-8")
         reco = out.get("recommendation")
+        if reco not in VALID_RECOMMENDATIONS:
+            _contract_block(run_dir, change_id, "intake", reco)
         if reco != "PROCEED":
-            why = (
-                "requiere clarificacion del Product Owner"
-                if reco == "HUMAN_CLARIFICATION_REQUIRED"
-                else invalid_answer(reco)
-            )
+            why = "requiere clarificacion del Product Owner"
             exhausted = _clarifications_exhausted(state)
             if exhausted:
                 _escalate(run_dir, change_id, f"{exhausted} (intake: {why})")
@@ -1249,8 +1826,8 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
         # El plan se genera UNA vez: al reanudar tras la decision NO se regenera
         # (el Tech Lead aprobo ESTE plan, no uno nuevo).
         if not state.get("planned"):
-            out = executor.run_agent(
-                "plan",
+            out = run_with_contract(
+                executor, run_dir, "plan",
                 {
                     "change_id": change_id,
                     "cr_text": cr_text,
@@ -1261,12 +1838,10 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
             )
             (run_dir / "03-implementation-plan.md").write_text(out["report"], encoding="utf-8")
             reco = out.get("recommendation")
+            if reco not in VALID_RECOMMENDATIONS:
+                _contract_block(run_dir, change_id, "plan", reco)
             if reco != "PROCEED":
-                why = (
-                    "ambiguedad residual"
-                    if reco == "HUMAN_CLARIFICATION_REQUIRED"
-                    else invalid_answer(reco)
-                )
+                why = "ambiguedad residual"
                 exhausted = _clarifications_exhausted(state)
                 if exhausted:
                     _escalate(run_dir, change_id, f"{exhausted} (planner: {why})")
@@ -1308,19 +1883,73 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
                 else ""
             ),
         }
+        _recover_interrupted_implement(change_id, run_dir, state)
         _prepare_branch(change_id, state, require_clean=True)
-        # punto de retorno si se pausa a media fase (se descartan escrituras parciales)
-        _set_fields(run_dir, phase_head=_worktree_head(change_id))
+        # punto de retorno si se pausa o se corta a media fase (se descartan escrituras
+        # parciales); `implement_inflight` marca que la fase empezo y no termino
+        head = _worktree_head(change_id)
+        # `round_base`: inicio de la RONDA (sobrevive a un bloqueo coder_*: lo ya comiteado
+        # en un intento anterior de la misma ronda cuenta para su cierre)
+        round_base = state.get("round_base") or head
+        _set_fields(run_dir, phase_head=head, implement_inflight=head, round_base=round_base)
+        if not fix_reason:
+            # antes de gastar al Coder: ¿los comandos de verificacion corren aqui?
+            _preflight_verification(change_id, run_dir, state, executor)
         rng = _diff_range(state)
         phase = "fix" if fix_reason else "implement"
-        out = executor.run_agent(phase, ctx)
         target = "11-fix-report.md" if fix_reason else "05-coder-report.md"
-        commit = _commit_product_changes(
-            change_id, "apply accepted findings" if fix_reason else "implement approved plan"
+        message = "apply accepted findings" if fix_reason else "implement approved plan"
+        in_worktree = _has_git() and project().work_root(change_id) != project().root
+        ids = finish_contract.required_ids(fix_reason)
+        rnd = finish_contract.Round(
+            base=round_base, required=ids, cited=state.get("fix_cited") or {},
+            root=project().work_root(change_id),
         )
+        ctx["finish_contract"] = FINISH_CONTRACT.format(
+            ids=", ".join(ids), meaning=" ".join(_FINISH_MEANING.get(i, "") for i in ids).strip())
+        commit, problems, tries = "", [], 0
+        while True:
+            if tries:
+                activity.emit("coder_retry", run_dir, phase=phase, n=tries,
+                              cap=NO_CHANGE_RETRIES, problems=problems[:4])
+                control.check_pause(f"pausado durante {phase}")
+                previous = str(out.get("report") or "")[-1500:]
+                rnd.declared, rnd.rejected = None, []
+                run_ctx = {**ctx, "contract_reminder": NO_CHANGE_REMINDER.format(
+                    problems="; ".join(problems), previous=previous)}
+            else:
+                run_ctx = ctx
+            with finish_contract.expecting(rnd):
+                out = executor.run_agent(phase, run_ctx)
+            commit = _commit_product_changes(change_id, message) or commit
+            if not in_worktree:
+                break  # sin worktree git no hay diff contra que comprobar el cierre
+            problems = finish_contract.problems(
+                rnd.declared, rnd, finish_contract.changed_files(rnd.root, round_base))
+            if not problems or tries >= NO_CHANGE_RETRIES:
+                break
+            tries += 1
         (run_dir / target).write_text(
-            out["report"] + _git_evidence(commit, state, rng), encoding="utf-8"
+            out["report"] + finish_contract.render(rnd.declared)
+            + _git_evidence(commit, state, rng), encoding="utf-8"
         )
+        if in_worktree and problems:
+            _block(
+                run_dir, change_id, "coder_incomplete",
+                f"el Coder no cerro la ronda ({phase}) tras {tries + 1} intentos: "
+                + "; ".join(problems) + ". No avanza a verificacion ni gasta rondas: "
+                "Avanzar repite la ronda (lo ya comiteado en ella se conserva).",
+                phase=phase, implement_inflight="",
+            )
+        if in_worktree and rnd.declared and rnd.declared["unresolved"]:
+            _block(
+                run_dir, change_id, "coder_unresolved",
+                "el Coder declaro que no pudo resolver: " + "; ".join(
+                    f"{fid}: {why}" for fid, why in rnd.declared["unresolved"].items())
+                + ". No avanza a verificacion ni gasta rondas: Avanzar repite la ronda "
+                "(lo ya comiteado en ella se conserva).",
+                phase=phase, implement_inflight="",
+            )
         last = commit
         if not fix_reason:
             out2 = executor.run_agent(
@@ -1345,6 +1974,8 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
             fix_reason="",
             fix_details="",
             last_commit=last or state.get("last_commit", ""),
+            implement_inflight="",
+            round_base="",
         )
         return _advance(change_id, executor)
 
@@ -1358,35 +1989,47 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
                 "results": [*v.get("results", []), integrity],
             }
         round_no = state.get("iterations", 0)
+        tri = verify_triage.triage(v, _load_baseline(run_dir, state)) if not v.get("ok") else None
+        if tri is not None:
+            v = {**v, "triage": tri}
         (
             run_dir / "07-verification.txt" if round_no == 0 else run_dir / "12-re-verification.txt"
         ).write_text(json.dumps(v, indent=2), encoding="utf-8")
         tests, failed, lint = parse_verification(v)
         verdict = "PASS" if v.get("ok") else "FAIL"
-        ver = {"status": verdict, "tests": tests, "failed": failed, "lint": lint}
+        ver = {"status": verdict, "tests": tests, "failed": failed, "lint": lint,
+               **({"cause": tri["cause"]} if tri else {})}
+        if tri is not None and tri["cause"] in (verify_triage.ENVIRONMENT,
+                                                verify_triage.PREEXISTING):
+            # no es un fallo del cambio: el Coder no puede arreglarlo y no gasta rondas
+            _verify_block(run_dir, change_id, tri, verification=ver)
         if verdict == "FAIL":
-            verify_rounds = state.get("verify_rounds", 0)
-            if verify_rounds >= limits.verify_rounds:
+            verify_rounds = state.get("verify_rounds", 0)  # total del run (evidencia)
+            # el tope es por racha de fallos: un fallo NUEVO (p. ej. tras un fix de review)
+            # tiene sus propias rondas, no las que se gastaron en otro fallo ya resuelto
+            streak = state.get("verify_streak", verify_rounds)
+            if streak >= limits.verify_rounds:
                 _escalate(
                     run_dir,
                     change_id,
-                    f"verification FAIL tras {verify_rounds} rondas de fix "
+                    f"verification FAIL tras {streak} rondas de fix "
                     f"(tope {limits.verify_rounds})",
                     verification=ver,
                 )
                 raise Blocked(f"{change_id}: verification FAIL persistente -> ESCALATED a humano")
-            activity.emit("fix_round", run_dir, fix="verify", n=verify_rounds + 1,
+            activity.emit("fix_round", run_dir, fix="verify", n=streak + 1,
                           cap=limits.verify_rounds)
             _update_state(
                 run_dir,
                 status="IMPLEMENT_PENDING",
                 iterations=round_no + 1,
                 verify_rounds=verify_rounds + 1,
+                verify_streak=streak + 1,
                 verification=ver,
                 fix_reason="verification FAIL",
             )
             return _advance(change_id, executor)
-        _update_state(run_dir, status="REVIEW_PENDING", verification=ver)
+        _update_state(run_dir, status="REVIEW_PENDING", verification=ver, verify_streak=0)
         return _advance(change_id, executor)
 
     # ---- 5 REVIEWER + SECURITY independientes + gate findings
@@ -1417,15 +2060,23 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
                 "verification_summary": _read(run_dir / _last_verification_file(run_dir)),
                 "prior_findings": prior_findings,
             }
-            review = executor.run_agent("review", review_ctx)  # sesion propia
-            sec = executor.run_agent(
-                "security",
+            # re-review: cada finding que el fix mando corregir necesita veredicto verificable
+            judged = re_review and _has_git()
+            changed = set(_git(["diff", "--name-only", _diff_range(state)]).stdout.split())
+            last_fix = str(state.get("last_fix_reason", ""))
+            review, review_verdicts = _run_review_phase(
+                executor, run_dir, change_id, "review", review_ctx,
+                review_contract.fixed_ids(last_fix, "review") if judged else [], changed,
+            )  # sesion propia
+            sec, sec_verdicts = _run_review_phase(
+                executor, run_dir, change_id, "security",
                 {
                     "change_id": change_id,
                     "cr_text": cr_text,
                     "git_diff": diff,
                     "prior_findings": prior_findings,
                 },
+                review_contract.fixed_ids(last_fix, "security") if judged else [], changed,
             )  # sesion propia distinta
             if re_review:  # conservar la ronda anterior antes de escribir la nueva
                 n = len(list(run_dir.glob("08-review-report-round*.md")))
@@ -1433,7 +2084,8 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
                 _archive(run_dir, "09-security-report.md", n)
                 _archive(run_dir, HUMAN_FINDINGS, n)
                 _carry_human_findings(run_dir, change_id, n)
-            (run_dir / "08-review-report.md").write_text(review["report"], encoding="utf-8")
+            review_text = review["report"] + review_contract.render(review_verdicts)
+            (run_dir / "08-review-report.md").write_text(review_text, encoding="utf-8")
             from .scanners import run_security_scans
 
             activity.emit("scan_start", run_dir, phase="security", role="security")
@@ -1454,6 +2106,7 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
             ]
             (run_dir / "09-security-report.md").write_text(
                 sec["report"]
+                + review_contract.render(sec_verdicts)
                 + "\n\n## Hallazgos HIGH de escaner (clasificables en el gate review)\n\n"
                 + ("\n".join(scan_rows) if scan_rows else "ninguno")
                 + f"\n\nDegradados: {', '.join(scans['degraded_scanners']) or 'ninguno'}"
@@ -1467,16 +2120,28 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
                     f"# Re-review — {change_id} (ronda {rounds})\n\n"
                     "Reviewer y Security re-chequean los findings autorizados y buscan "
                     "regresiones/riesgos nuevos introducidos por el fix.\n\n"
-                    "## Reviewer\n\n" + review["report"] + "\n\n## Security\n\n"
-                    + sec["report"] + "\n",
+                    "## Reviewer\n\n" + review_text + "\n\n## Security\n\n"
+                    + sec["report"] + review_contract.render(sec_verdicts) + "\n",
                     encoding="utf-8",
                 )
             counts = count_findings(review["report"] + "\n" + sec["report"])
             review_status = "PASS" if counts["must_fix"] == 0 else "CHANGES_REQUESTED"
             security_status = "BLOCKED" if (counts["high"] > 0 or scans["blocked"]) else "PASS"
+            # resuelto por veredicto verificado (RESOLVED contra el diff) y que ningun reporte
+            # de esta ronda sigue listando abierto: queda CERRADO, no vuelve a clasificarse
+            open_rows = {**_row_severities(review["report"]), **_row_severities(sec["report"])}
+            resolved = sorted(
+                fid for verdicts in (review_verdicts, sec_verdicts) if verdicts
+                for fid, (status_, _why) in verdicts.items()
+                if status_ == review_contract.RESOLVED
+                and open_rows.get(fid) not in review_contract.OPEN_SEVERITIES
+            )
+            if resolved:
+                activity.emit("findings_resolved", run_dir, findings=resolved)
             state = _update_state(
                 run_dir,
                 reviewed_round=rounds,
+                resolved_by_review=resolved,
                 review={
                     "status": review_status,
                     **{k: counts[k] for k in ("must_fix", "should_fix")},
@@ -1510,16 +2175,6 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
         state = _apply_gate_decision(run_dir, change_id, "review", decision, state)
         if blocking:
             review_rounds = state.get("review_rounds", 0)
-            if review_rounds >= limits.review_rounds:
-                _escalate(
-                    run_dir,
-                    change_id,
-                    f"findings bloqueantes aceptados tras {review_rounds} rondas de fix "
-                    f"(tope {limits.review_rounds}): " + ", ".join(blocking),
-                )
-                raise Blocked(f"{change_id}: findings bloqueantes persistentes -> ESCALATED")
-            _archive(run_dir, "human-review-decision.json", rounds)
-            _archive(run_dir, "human-findings-decisions.json", rounds)
             reason = "findings bloqueantes aceptados: " + ", ".join(blocking)
             segments = report_segments(run_dir)
             details = "\n".join(
@@ -1527,19 +2182,22 @@ def _advance(change_id: str, executor: AgentExecutor) -> dict:
                 + (f"\n  Nota del Human Reviewer: {notes[fid]}" if notes.get(fid) else "")
                 for fid in blocking
             )
-            activity.emit("fix_round", run_dir, fix="review", n=review_rounds + 1,
-                          cap=limits.review_rounds, findings=blocking)
-            _update_state(
-                run_dir,
-                status="IMPLEMENT_PENDING",
-                iterations=rounds + 1,
-                review_rounds=review_rounds + 1,
-                fix_reason=reason,
-                fix_details=details[:8000],
-                last_fix_reason=reason,
-                # los que pasaron por un Coder Fix: los unicos que luego pueden ser RESOLVED
-                fixed_findings=sorted(set(state.get("fixed_findings") or []) | set(blocking)),
-            )
+            # lo aceptado sigue valiendo aunque se agoten las rondas: reanudar lo retoma
+            pending_fix = {"round": rounds, "blocking": blocking, "reason": reason,
+                           "details": details[:8000],
+                           # archivos que cita cada finding: su fix debe tocar alguno
+                           "cited": {fid: finish_contract.cited_paths(segments.get(fid, ""))
+                                     for fid in blocking}}
+            if review_rounds >= limits.review_rounds:
+                _escalate(
+                    run_dir,
+                    change_id,
+                    f"findings bloqueantes aceptados tras {review_rounds} rondas de fix "
+                    f"(tope {limits.review_rounds}): " + ", ".join(blocking),
+                    pending_fix=pending_fix,
+                )
+                raise Blocked(f"{change_id}: findings bloqueantes persistentes -> ESCALATED")
+            _start_review_fix(run_dir, state, pending_fix, review_rounds, limits.review_rounds)
             return _advance(change_id, executor)
         _update_state(run_dir, status="EVIDENCE_PENDING")
         return _advance(change_id, executor)
@@ -1852,10 +2510,12 @@ def accepted_blocking(run_dir: Path, state: dict) -> list[str]:
     if not data:
         return []  # sin decision explicita, ningun finding se auto-aplica (Gate 2 real)
     severities = finding_severities(run_dir)
+    closed = set(state.get("resolved_by_review") or [])
     return [
         d["finding_id"]
         for d in data.get("decisions", [])
-        if d.get("decision") in {"ACCEPTED", "MODIFIED"}
+        if d["finding_id"] not in closed  # resuelto y verificado: nunca vuelve al Coder
+        and d.get("decision") in {"ACCEPTED", "MODIFIED"}
         and (
             d.get("blocking") is True
             or severities.get(d["finding_id"], "MUST FIX") in BLOCKING_SEVERITIES
@@ -1877,6 +2537,8 @@ def _record_review_decisions(
         f"at {decision.get('recorded_at', 'unknown')}",
         f"- Reason: {decision.get('reason', '')}",
         f"- Blocking accepted (authorize Coder Fix): {', '.join(blocking) or 'none'}",
+        "- Resolved by the re-review (verdict checked against the diff, closed): "
+        + (", ".join(state.get("resolved_by_review") or []) or "none"),
         "",
         "| Finding | Severity | Human decision | Blocking (fix) | Reason | Recorded by |",
         "|---|---|---|---|---|---|",

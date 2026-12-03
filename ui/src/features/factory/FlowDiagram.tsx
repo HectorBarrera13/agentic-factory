@@ -404,12 +404,14 @@ function AgentNode({ node: n, box, now, onOpen }: { node: FlowNode; box: Box; no
               {n.status === "failed" && n.message
                 ? n.message
                 : n.status === "running"
-                  ? toolPhrase(n.tool) || "pensando…"
+                  ? n.message || toolPhrase(n.tool) || "pensando…"
                   : n.status === "paused"
                     ? "pausado: se repite al reanudar"
-                    : n.tool
-                      ? toolPhrase(n.tool)
-                      : ""}
+                    : n.status === "done" && n.message
+                      ? n.message
+                      : n.tool
+                        ? toolPhrase(n.tool)
+                        : ""}
             </div>
           </>
         )}
