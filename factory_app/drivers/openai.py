@@ -41,7 +41,7 @@ def fetch_models(http: Http) -> list[dict]:
 DRIVER = Driver(
     id="openai",
     label="OpenAI",
-    description="Modelos GPT por la API de OpenAI.",
+    description="Modelos GPT por la API de OpenAI o Codex CLI (`codex`).",
     build=build,
     fetch_models=fetch_models,
     needs_key=True,
@@ -49,6 +49,7 @@ DRIVER = Driver(
              effort(("none", "minimal", "low", "medium", "high", "xhigh", "max"))),
     catalog="openai",
     key_vars=("OPENAI_API_KEY",),
+    cli_variant="codex_cli",
     transient_markers=LITELLM_TRANSIENT,
     error_markers={"INVALID_KEY": ("invalid_api_key", "incorrect api key"),
                    "QUOTA": ("insufficient_quota",),
