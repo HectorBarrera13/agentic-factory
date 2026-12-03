@@ -752,7 +752,7 @@ def test_providers_are_listed_by_vendor_with_their_api_and_cli_access(client, mo
     assert anthropic["access"]["cli"]["found"] is True
     assert anthropic["available"] is True  # basta con uno de los accesos
     assert items["gemini"]["access"]["cli"]["id"] == "agy_cli"
-    assert items["openai"]["access"]["cli"] is None
+    assert items["openai"]["access"]["cli"]["id"] == "codex_cli"
     monkeypatch.setattr(providers.shutil, "which", lambda cmd: None)
     again = {p["id"]: p for p in client.get("/api/providers").json()["items"]}
     assert again["anthropic"]["available"] is False

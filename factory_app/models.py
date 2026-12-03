@@ -7,6 +7,7 @@
 - openai_compatible -> google.adk LiteLlm("openai/<modelo>", api_base=<url>)
 - claude_cli        -> factory_app.cli_llm.ClaudeCliLlm (`claude -p` con la suscripcion)
 - agy_cli           -> factory_app.agy_llm.AgyCliLlm (`agy` headless con la suscripcion)
+- codex_cli         -> factory_app.codex_llm.CodexCliLlm (`codex exec` con la suscripcion)
 
 Imports perezosos: el modo fake y la CLI no cargan anthropic/litellm. Las claves salen de
 factory_app.credentials (~/.agentic-factory/credentials.json > entorno real como respaldo).

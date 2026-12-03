@@ -32,9 +32,8 @@ The Reviewer must inspect requirements, architecture, changed code, tests, verif
 
 ### Model providers
 
-The flow (orchestrator, agents, probe, Studio) never names a concrete provider. Everything
-provider-specific lives in one driver per runtime id under `factory_app/drivers/`
-(`gemini`, `anthropic`, `openai`, `ollama`, `openai_compatible`, `claude_cli`, `agy_cli`):
+The flow (orchestrator, agents, probe, Studio) never names a concrete provider. everything provider-specific lives in one driver per runtime id under `factory_app/drivers/`
+(`gemini`, `anthropic`, `openai`, `ollama`, `openai_compatible`, `claude_cli`, `agy_cli`, `codex_cli`):
 
 - metadata and credentials (label, key/URL env vars, default URL, CLI command);
 - `build(model, credentials, options)` -> the ADK model class and its arguments (the core

@@ -47,15 +47,18 @@ class Turn:
     system: str  # instrucciones del agente + protocolo + tools
     schema: dict | None  # esquema de respuesta; None = sin tools, texto libre
     tool_names: set[str] | None
+    decls: tuple = ()  # FunctionDeclaration originales (para esquemas estrictos por tool)
 
     @classmethod
     def of(cls, llm_request: LlmRequest) -> Turn:
-        names = [d.name for d in declarations(llm_request) if d.name]
+        found = declarations(llm_request)
+        names = [d.name for d in found if d.name]
         return cls(
             texts=[content_text(c) for c in llm_request.contents],
             system=system_prompt(llm_request),
             schema=response_schema(names) if names else None,
             tool_names=set(names) if names else None,
+            decls=tuple(found),
         )
 
 
