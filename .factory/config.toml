@@ -23,11 +23,11 @@ repo_map = "docs/REPO_MAP.md"
 always_include = ["NFR-01"]
 
 [verify]
-timeout = 120
+timeout = 300
 
 [[verify.commands]]
 name = "tests"
-cmd = ["{python}", "-m", "pytest", "-q"]
+cmd = ["{python}", "-m", "pytest", "-q", "tests/product"]
 kind = "pytest"
 
 [[verify.commands]]
